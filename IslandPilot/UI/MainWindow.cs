@@ -8,7 +8,7 @@ using IslandPilot.UI.Pages;
 
 namespace IslandPilot.UI;
 
-public enum Page { Dashboard, Granary, Farm, Pasture, Workshop, Gathering, Setup, Settings }
+public enum Page { Dashboard, Granary, Farm, Pasture, Workshop, Gathering, Build, Setup, Settings }
 
 /// <summary>
 /// The main window: custom header, sidebar navigation on the left, the selected page on the right,
@@ -18,6 +18,11 @@ public sealed class MainWindow : Window
 {
     private readonly Plugin _plugin;
     private Page _page = Page.Dashboard;
+    private bool _minimized;
+    private bool _restorePending;
+    private Vector2 _restoreSize = new(900, 600);
+    private static readonly Vector2 MinimizedSize = new(420, 98);
+    private static readonly WindowSizeConstraints NormalConstraints = new() { MinimumSize = new Vector2(720, 460), MaximumSize = new Vector2(2000, 1600) };
 
     private static readonly (Page Page, FontAwesomeIcon Icon, string Label)[] Nav =
     [
@@ -27,6 +32,7 @@ public sealed class MainWindow : Window
         (Page.Pasture, FontAwesomeIcon.Paw, "Pasture"),
         (Page.Workshop, FontAwesomeIcon.Hammer, "Workshop"),
         (Page.Gathering, FontAwesomeIcon.Leaf, "Gathering"),
+        (Page.Build, FontAwesomeIcon.Tools, "Build"),
         (Page.Setup, FontAwesomeIcon.MapMarkerAlt, "Setup"),
         (Page.Settings, FontAwesomeIcon.Cog, "Settings"),
     ];
@@ -34,7 +40,7 @@ public sealed class MainWindow : Window
     public MainWindow(Plugin plugin) : base("Island Pilot###IslandPilotMain", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
         _plugin = plugin;
-        SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(720, 460), MaximumSize = new Vector2(2000, 1600) };
+        SizeConstraints = NormalConstraints;
         Size = new Vector2(900, 600);
         SizeCondition = ImGuiCond.FirstUseEver;
     }
@@ -45,13 +51,45 @@ public sealed class MainWindow : Window
         IsOpen = true;
     }
 
-    public override void PreDraw() => Theme.Push();
+    public override void PreDraw()
+    {
+        Theme.Push();
+        if (_minimized)
+        {
+            SizeConstraints = new WindowSizeConstraints { MinimumSize = MinimizedSize, MaximumSize = MinimizedSize };
+            Size = MinimizedSize;
+            SizeCondition = ImGuiCond.Always;
+        }
+        else if (_restorePending)
+        {
+            SizeConstraints = NormalConstraints;
+            Size = _restoreSize;
+            SizeCondition = ImGuiCond.Always;
+            _restorePending = false;
+        }
+        else
+        {
+            SizeCondition = ImGuiCond.FirstUseEver;
+        }
+    }
+
+    private void ToggleMinimized()
+    {
+        _minimized = !_minimized;
+        _restorePending = !_minimized;
+    }
     public override void PostDraw() => Theme.Pop();
 
     public override void Draw()
     {
         var snap = _plugin.Snapshot;
         DrawHeader(snap);
+        if (_minimized)
+        {
+            DrawStatusBar(46);
+            return;
+        }
+        _restoreSize = ImGui.GetWindowSize();
 
         var footer = 46f;
         var avail = ImGui.GetContentRegionAvail();
@@ -77,6 +115,7 @@ public sealed class MainWindow : Window
                 case Page.Pasture: PasturePage.Draw(_plugin, snap); break;
                 case Page.Workshop: WorkshopPage.Draw(_plugin, snap); break;
                 case Page.Gathering: GatheringPage.Draw(_plugin, snap); break;
+                case Page.Build: BuildPage.Draw(_plugin, snap, p => _page = p); break;
                 case Page.Setup: SetupPage.Draw(_plugin, snap); break;
                 case Page.Settings: SettingsPage.Draw(_plugin); break;
             }
@@ -103,14 +142,19 @@ public sealed class MainWindow : Window
         ImGui.TextColored(Theme.TextDim, snap.OnIsland ? $"Rank {snap.Rank}  ·  Cycle day {snap.CycleDay + 1}  ·  {snap.Cowries:N0} cowries" : "Not on your island");
 
         // window controls (title bar is hidden, so we draw our own close button)
-        ImGui.SetCursorScreenPos(pos + new Vector2(width - 44, 12));
+        ImGui.SetCursorScreenPos(pos + new Vector2(width - 84, 12));
+        if (Widgets.IconButton("min", _minimized ? FontAwesomeIcon.WindowMaximize : FontAwesomeIcon.WindowMinimize, _minimized ? "Restore" : "Minimize"))
+            ToggleMinimized();
+        ImGui.SameLine(0, 6);
         if (Widgets.IconButton("close", FontAwesomeIcon.Times, "Close"))
             IsOpen = false;
 
         ImGui.SetCursorScreenPos(pos + new Vector2(0, h));
         // allow dragging the window by its header
         ImGui.SetCursorScreenPos(pos);
-        ImGui.InvisibleButton("##drag", new Vector2(width - 56, h));
+        ImGui.InvisibleButton("##drag", new Vector2(width - 96, h));
+        if (ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
+            ToggleMinimized();
         if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left))
             ImGui.SetWindowPos(ImGui.GetWindowPos() + ImGui.GetIO().MouseDelta);
         ImGui.SetCursorScreenPos(pos + new Vector2(0, h));

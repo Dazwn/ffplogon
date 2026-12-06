@@ -26,6 +26,7 @@ Updates: every push to `main` builds a new version automatically, and Dalamud of
 |---|---|
 | `/islandpilot` or `/ip` | Open / close the window |
 | `/ip collect` | Walk to granary, farm and pasture and collect everything |
+| `/ip gather` | Start gathering everything on your gathering list |
 | `/ip stop` | Stop any automation immediately |
 
 ## First-time setup in game

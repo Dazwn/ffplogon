@@ -80,6 +80,9 @@ public static unsafe class Routines
             }),
         ]);
 
+    /// <summary>Gather everything on the gathering list.</summary>
+    public static Routine GatherList() => new() { Name = "Gathering list", Steps = [new GatherLoop()] };
+
     /// <summary>Open the workshop agenda so the plugin can read/set the schedule.</summary>
     public static Routine? OpenWorkshop(out string? whyNot)
         => Build(IslandSpot.Workshop, "Open workshop agenda", WorkshopAddon, out whyNot, [], closeAfter: false);
@@ -131,6 +134,7 @@ public static unsafe class Routines
         var steps = new List<Step>
         {
             new MoveToStep(spot.ToString(), saved.Position, 2.5f),
+            new DismountStep(),
             new InteractStep(saved.Label.Length > 0 ? saved.Label : spot.ToString(), saved.Position, saved.BaseId),
             new WaitForAddonStep(addon),
         };

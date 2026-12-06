@@ -25,6 +25,8 @@ public sealed class Plugin : IDalamudPlugin
     public TaskRunner Runner { get; }
     public IslandSnapshot Snapshot { get; private set; } = IslandSnapshot.Empty;
     public List<Recommendation> Recommendations { get; private set; } = new();
+    public List<BuildProject> Projects { get; private set; } = new();
+    private DateTime _nextProjectRefresh;
 
     public Plugin(IDalamudPluginInterface pluginInterface)
     {
@@ -39,7 +41,7 @@ public sealed class Plugin : IDalamudPlugin
         _main = new MainWindow(this);
         _windows.AddWindow(_main);
 
-        var help = new CommandInfo(OnCommand) { HelpMessage = "Open Island Pilot. '/islandpilot stop' stops any running automation." };
+        var help = new CommandInfo(OnCommand) { HelpMessage = "Open Island Pilot. Also: collect | gather | stop." };
         Service.Commands.AddHandler(Command, help);
         Service.Commands.AddHandler(ShortCommand, new CommandInfo(OnCommand) { HelpMessage = "Alias of /islandpilot.", ShowInHelp = false });
 
@@ -68,6 +70,9 @@ public sealed class Plugin : IDalamudPlugin
                 Runner.Stop();
                 Service.Chat.Print("[Island Pilot] Automation stopped.");
                 break;
+            case "gather":
+                Runner.Enqueue(Routines.GatherList());
+                break;
             case "collect":
                 if (Routines.CollectEverything(Snapshot, out var skipped) is { } all)
                     Runner.Enqueue(all);
@@ -91,7 +96,12 @@ public sealed class Plugin : IDalamudPlugin
             Snapshot = IslandSnapshot.Capture();
             if (Snapshot.OnIsland)
                 Granaries.RefreshCatalog();
-            Recommendations = RecommendationEngine.Build(Snapshot);
+            if (DateTime.Now >= _nextProjectRefresh)
+            {
+                Projects = Snapshot.OnIsland ? Construction.All(Snapshot) : new();
+                _nextProjectRefresh = DateTime.Now.AddSeconds(2);
+            }
+            Recommendations = RecommendationEngine.Build(Snapshot, Projects);
         }
         catch (Exception e)
         {

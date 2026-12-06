@@ -38,6 +38,17 @@ internal static class SettingsPage
         var overcap = c.AvoidOvercap;
         if (ImGui.Checkbox("Don't collect if materials would be wasted (overcap)", ref overcap)) { c.AvoidOvercap = overcap; changed = true; }
 
+        var mount = c.AutoMount;
+        if (ImGui.Checkbox("Mount up automatically for longer trips (mount roulette)", ref mount)) { c.AutoMount = mount; changed = true; }
+        if (c.AutoMount)
+        {
+            var md = c.MountDistance;
+            ImGui.SetNextItemWidth(220);
+            if (ImGui.SliderFloat("Mount when farther than (yalms)", ref md, 10, 150, "%.0f")) { c.MountDistance = md; changed = true; }
+        }
+        var answer = c.AutoAnswerPrompts;
+        if (ImGui.Checkbox("Answer game menus and Yes/No prompts automatically while automating", ref answer)) { c.AutoAnswerPrompts = answer; changed = true; }
+
         if (changed)
             c.Save();
     }

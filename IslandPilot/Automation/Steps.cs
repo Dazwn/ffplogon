@@ -35,38 +35,90 @@ public sealed class DelayStep(float seconds) : Step
     public override StepResult Tick() => DateTime.Now >= _until ? StepResult.Done : StepResult.Running;
 }
 
-/// <summary>Walk (via vnavmesh) until we are within <paramref name="range"/> yalms of the destination.</summary>
-public sealed class MoveToStep(string where, Vector3 destination, float range = 3f) : Step
+/// <summary>
+/// Shared travel logic: mount up for long trips, (re)issue vnavmesh moves, and report arrival.
+/// Used by MoveToStep and the gathering engine.
+/// </summary>
+public sealed class Traveller
 {
-    private bool _requested;
     private DateTime _lastRequest;
+    private DateTime _mountRequested;
 
-    public override string Description => $"Walk to {where}";
-    public override float Timeout => 90f;
+    public void Reset() => _lastRequest = _mountRequested = default;
 
-    public override StepResult Tick()
+    /// <summary>Returns true once within range. Call every frame.</summary>
+    public bool Tick(Vector3 destination, float range)
     {
         var player = Service.Objects.LocalPlayer;
         if (player == null)
-            return StepResult.Running;
-        if (Vector3.Distance(player.Position, destination) <= range)
+            return false;
+        var dist = Vector3.Distance(player.Position, destination);
+        if (dist <= range)
         {
             VNavmesh.Stop();
-            return StepResult.Done;
+            return true;
         }
-        if (!VNavmesh.IsInstalled)
-            return StepResult.Failed;
-        if (!VNavmesh.IsReady)
-            return StepResult.Running; // navmesh still building for this zone
-        // (Re)issue the move if vnavmesh is idle, at most every 2 seconds.
-        if ((!_requested || !VNavmesh.IsBusy) && (DateTime.Now - _lastRequest).TotalSeconds > 2)
+        if (!VNavmesh.IsReady || Game.PlayerActions.IsBusy)
+            return false;
+
+        // Long trip and not mounted: stop, mount, then continue.
+        if (dist > Service.Config.MountDistance && Game.PlayerActions.CanMount)
         {
-            _requested = VNavmesh.MoveTo(destination);
+            if (_mountRequested == default)
+            {
+                VNavmesh.Stop();
+                if (Game.PlayerActions.TryMount())
+                    _mountRequested = DateTime.Now;
+                return false;
+            }
+            if ((DateTime.Now - _mountRequested).TotalSeconds < 4)
+                return false; // mount cast in progress
+            Game.PlayerActions.BlockMount(); // didn't work; walk instead
+        }
+        if (Game.PlayerActions.IsMounted)
+            _mountRequested = default;
+
+        if (!VNavmesh.IsBusy && (DateTime.Now - _lastRequest).TotalSeconds > 2)
+        {
             _lastRequest = DateTime.Now;
+            VNavmesh.MoveTo(destination);
+        }
+        return false;
+    }
+}
+
+/// <summary>Get off the mount (needed before interacting with most things).</summary>
+public sealed class DismountStep : Step
+{
+    private DateTime _last;
+    public override string Description => "Dismount";
+    public override float Timeout => 6;
+    public override StepResult Tick()
+    {
+        if (!Game.PlayerActions.IsMounted)
+            return StepResult.Done;
+        if ((DateTime.Now - _last).TotalSeconds > 1.5)
+        {
+            _last = DateTime.Now;
+            Game.PlayerActions.TryDismount();
         }
         return StepResult.Running;
     }
+}
 
+/// <summary>Travel (via vnavmesh, mounting for long trips) until within <paramref name="range"/> yalms.</summary>
+public sealed class MoveToStep(string where, Vector3 destination, float range = 3f) : Step
+{
+    private readonly Traveller _travel = new();
+    public override string Description => $"Travel to {where}";
+    public override float Timeout => 120f;
+    public override void OnStart()
+    {
+        _travel.Reset();
+        if (!VNavmesh.IsInstalled)
+            Service.Chat.PrintError("[Island Pilot] vnavmesh is not installed; can't walk anywhere.");
+    }
+    public override StepResult Tick() => !VNavmesh.IsInstalled ? StepResult.Failed : _travel.Tick(destination, range) ? StepResult.Done : StepResult.Running;
     public override void OnAbort() => VNavmesh.Stop();
 }
 
@@ -111,7 +163,25 @@ public sealed unsafe class WaitForAddonStep(string addonName, float timeout = 10
 {
     public override string Description => $"Wait for window {addonName}";
     public override float Timeout => timeout;
-    public override StepResult Tick() => GameUi.IsAddonReady(addonName) ? StepResult.Done : StepResult.Running;
+    private DateTime _lastClick;
+    public override StepResult Tick()
+    {
+        if (GameUi.IsAddonReady(addonName))
+            return StepResult.Done;
+        // Some signs open a small menu first ("What would you like to do?"): pick the first option.
+        if (Service.Config.AutoAnswerPrompts && (DateTime.Now - _lastClick).TotalSeconds > 1)
+        {
+            foreach (var menu in new[] { "SelectString", "SelectIconString" })
+                if (GameUi.IsAddonReady(menu))
+                {
+                    Service.Log.Info($"Auto-selecting first option in {menu} while waiting for {addonName}");
+                    GameUi.FireCallback(menu, 0);
+                    _lastClick = DateTime.Now;
+                    break;
+                }
+        }
+        return StepResult.Running;
+    }
 }
 
 /// <summary>Close a game window if it is open.</summary>
@@ -134,6 +204,22 @@ public static unsafe class GameUi
 {
     public static AtkUnitBase* GetAddon(string name)
         => (AtkUnitBase*)Service.GameGui.GetAddonByName(name).Address;
+
+    /// <summary>Simulate clicking something in a game window (same as the game's own button handler).</summary>
+    public static bool FireCallback(string addonName, params int[] values)
+    {
+        var addon = GetAddon(addonName);
+        if (addon == null || !addon->IsVisible)
+            return false;
+        var atk = stackalloc AtkValue[values.Length];
+        for (var i = 0; i < values.Length; i++)
+        {
+            atk[i].Type = FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.Int;
+            atk[i].Int = values[i];
+        }
+        addon->FireCallback((uint)values.Length, atk);
+        return true;
+    }
 
     public static bool IsAddonReady(string name)
     {

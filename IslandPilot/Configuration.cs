@@ -25,6 +25,27 @@ public sealed class SavedSpot
 }
 
 [Serializable]
+public sealed class GatherTarget
+{
+    public uint ItemId { get; set; }
+    public int Target { get; set; }
+    public bool Enabled { get; set; } = true;
+}
+
+[Serializable]
+public sealed class LearnedNode
+{
+    public Vector3 Position { get; set; }
+    public uint BaseId { get; set; }
+    public string Name { get; set; } = "";
+    /// <summary>item id -> total amount this node has given us so far.</summary>
+    public Dictionary<uint, int> Yields { get; set; } = new();
+    public int Visits { get; set; }
+
+    public static string Key(Vector3 p) => $"{MathF.Round(p.X)},{MathF.Round(p.Z)}";
+}
+
+[Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
     public int Version { get; set; } = 1;
@@ -50,7 +71,20 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Unlocked expeditions seen in the granary window: id -> name.</summary>
     public Dictionary<byte, string> KnownExpeditions { get; set; } = new();
 
+    /// <summary>Mount up (mount roulette) when the destination is farther than MountDistance.</summary>
+    public bool AutoMount { get; set; } = true;
+    public float MountDistance { get; set; } = 30f;
+    /// <summary>While automation runs, answer the game's menus and Yes/No prompts automatically.</summary>
+    public bool AutoAnswerPrompts { get; set; } = true;
+
     public Dictionary<IslandSpot, SavedSpot> Spots { get; set; } = new();
+
+    // Gathering
+    /// <summary>What to gather: item id -> how many you want to HAVE in total.</summary>
+    public List<GatherTarget> GatherList { get; set; } = new();
+    /// <summary>Every gathering node we've used, keyed by rounded position. Learned automatically while gathering.</summary>
+    public Dictionary<string, LearnedNode> LearnedNodes { get; set; } = new();
+    public bool GatherStopWhenDone { get; set; } = true;
 
     public void Save() => Service.PluginInterface.SavePluginConfig(this);
 }

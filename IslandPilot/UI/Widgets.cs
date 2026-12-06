@@ -18,6 +18,18 @@ public static class Widgets
             ImGui.TextUnformatted(icon.ToIconString());
     }
 
+    /// <summary>Draw a game icon (item icons etc.).</summary>
+    public static void GameIcon(uint iconId, float size = 24)
+    {
+        if (iconId == 0)
+        {
+            ImGui.Dummy(new Vector2(size));
+            return;
+        }
+        var wrap = Service.Textures.GetFromGameIcon(new Dalamud.Interface.Textures.GameIconLookup(iconId)).GetWrapOrEmpty();
+        ImGui.Image(wrap.Handle, new Vector2(size));
+    }
+
     public static void Heading(string text, string? sub = null)
     {
         ImGui.TextColored(Theme.Text, text);

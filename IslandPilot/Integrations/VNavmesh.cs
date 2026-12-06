@@ -16,6 +16,8 @@ public static class VNavmesh
     private static ICallGateSubscriber<bool>? _pathfindInProgress;
     private static ICallGateSubscriber<bool>? _pathIsRunning;
     private static ICallGateSubscriber<object>? _stop;
+    private static ICallGateSubscriber<Vector3, bool, float, Vector3?>? _pointOnFloor;
+    private static ICallGateSubscriber<Vector3, float, float, Vector3?>? _nearestPoint;
 
     public static void Init()
     {
@@ -26,6 +28,8 @@ public static class VNavmesh
         _pathfindInProgress = pi.GetIpcSubscriber<bool>("vnavmesh.SimpleMove.PathfindInProgress");
         _pathIsRunning = pi.GetIpcSubscriber<bool>("vnavmesh.Path.IsRunning");
         _stop = pi.GetIpcSubscriber<object>("vnavmesh.Path.Stop");
+        _pointOnFloor = pi.GetIpcSubscriber<Vector3, bool, float, Vector3?>("vnavmesh.Query.Mesh.PointOnFloor");
+        _nearestPoint = pi.GetIpcSubscriber<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPoint");
     }
 
     public static bool IsInstalled => Dependencies.IsLoaded("vnavmesh");
@@ -35,6 +39,11 @@ public static class VNavmesh
     public static bool IsBusy => Try(() => _pathfindInProgress!.InvokeFunc() || _pathIsRunning!.InvokeFunc(), false);
 
     public static bool MoveTo(Vector3 destination) => Try(() => _pathfindAndMoveTo!.InvokeFunc(destination, false), false);
+
+    /// <summary>Snap a map position (X/Z, height unknown) onto walkable ground. Returns null if there's none nearby.</summary>
+    public static Vector3? GroundAt(float x, float z)
+        => Try(() => _pointOnFloor!.InvokeFunc(new Vector3(x, 1024, z), false, 10f), null)
+           ?? Try(() => _nearestPoint!.InvokeFunc(new Vector3(x, 0, z), 15f, 200f), null);
 
     public static void Stop() => Try(() => { _stop!.InvokeAction(); return true; }, false);
 

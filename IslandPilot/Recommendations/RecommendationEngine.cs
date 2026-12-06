@@ -17,7 +17,7 @@ public sealed record Recommendation(Priority Priority, string Category, string T
 /// </summary>
 public static class RecommendationEngine
 {
-    public static List<Recommendation> Build(IslandSnapshot s)
+    public static List<Recommendation> Build(IslandSnapshot s, List<BuildProject> projects)
     {
         var list = new List<Recommendation>();
 
@@ -99,6 +99,23 @@ public static class RecommendationEngine
             list.Add(new(Priority.Info, "Workshop", $"Check the workshop agenda ({built} workshop(s))",
                 "Make sure tomorrow's cycle is scheduled. Automatic scheduling comes in a later version.",
                 () => (Routines.OpenWorkshop(out var w), w)));
+
+        // Building upgrades you can afford right now / are close to
+        foreach (var p in projects.Where(p => p.IsNextStep && p.Kind == ProjectKind.Facility))
+        {
+            if (p.CanAfford)
+                list.Add(new(Priority.Suggested, "Build", $"You can build {p.Name} (level {p.Level})",
+                    "You have all the materials. Build it from the island's construction menu."));
+            else if (p.Materials.Where(m => m.Missing > 0).All(m => m.Gatherable))
+                list.Add(new(Priority.Info, "Build", $"{p.Name} (level {p.Level}): {p.TotalMissing} materials missing",
+                    "All of them can be gathered. Open the Build page and press 'Gather missing'."));
+        }
+
+        // Gathering list
+        var open = Service.Config.GatherList.Count(t => t.Enabled && IslandItems.Count(t.ItemId) < t.Target);
+        if (open > 0)
+            list.Add(new(Priority.Info, "Gather", $"{open} material(s) left on your gathering list", "Start gathering to collect them automatically.",
+                () => (Routines.GatherList(), VNavmesh.IsInstalled ? null : "vnavmesh is required")));
 
         // Construction
         foreach (var w in s.Workshops.Where(w => w.UnderConstruction))

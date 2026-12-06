@@ -123,6 +123,16 @@ Each phase ends with something you can test. Report back after each one.
 - Overcap protection: granary loot that would push a material past 999 is not collected (switchable in Settings). The page shows POUCH FULL / SOME OVERCAP.
 - **Test checklist:** open a granary once by hand → the destination dropdown fills. Set a preferred destination → the Dashboard "Do it" button collects and re-sends. Check in the game window that the destination and days are right.
 
+### Phase 2.5: Gathering list, build planner, quality of life 🧪 (code written, needs your testing)
+- **Gathering list** (GatherBuddy-style): pick materials + total amount wanted. Island Pilot picks the nearest node that gives a needed material, travels there, switches to Gather mode, gathers, and repeats until every target is met.
+  - Where to look comes from the game's own gathering-log areas. Every node it gathers from is **learned** (position + what it gave), so later runs go straight to known nodes.
+  - If it can't find a node for something 3 times, it skips it and tells you. Gather one by hand once and it learns the spot.
+- **Build planner**: next facility upgrades and landmarks with have/missing materials, READY TO BUILD badges, and **Gather missing**, which puts the missing gatherable materials on the gathering list. Placing the building is still done by you in the game's construction menu.
+- **Auto-mount** (mount roulette) for trips longer than 30 yalms, auto-dismount before interacting.
+- **Auto-answers**: while automating, Yes/No prompts are confirmed and "what do you want to do" menus pick the first option.
+- **Minimize button** (or double-click the header): shrinks the window to a small bar with status + STOP.
+- **Test checklist:** add one material (e.g. 20 of something you see nearby) and press Start gathering. Watch: does it mount, walk to a node, switch to Gather mode, gather, and repeat? Paste `/xllog` lines if it gets stuck.
+
 ### Phase 3: Workshop (the big one; most cowries)
 - Read the **supply & demand** and **popularity** data the game already has.
 - **Solver**: pick the best daily schedule with the known community heuristics (peak cycles, efficiency bonus for chaining related items, groove). Or **import** a schedule from the community (Overseas Casuals format).

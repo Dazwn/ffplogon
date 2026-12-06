@@ -39,7 +39,9 @@ public sealed class TaskRunner : IDisposable
     private DateTime _stepStarted;
     private DateTime _nextTickAllowed;
 
-    public string Status { get; private set; } = "Idle";
+    private string _status = "Idle";
+    /// <summary>Live description of what's happening (long steps like gathering update their own text).</summary>
+    public string Status { get => IsRunning && CurrentStep is { } s ? s.Description : _status; private set => _status = value; }
     public string? LastError { get; private set; }
     public bool IsRunning => _current != null;
     public string? CurrentRoutine => _current?.Name;
@@ -83,6 +85,8 @@ public sealed class TaskRunner : IDisposable
             BeginStep();
         }
 
+        AnswerPrompts();
+
         var step = CurrentStep;
         if (step == null)
         {
@@ -119,6 +123,21 @@ public sealed class TaskRunner : IDisposable
                 Stop();
                 Status = "Failed";
                 break;
+        }
+    }
+
+    private DateTime _lastPrompt;
+
+    /// <summary>Our routines only trigger prompts we asked for (collect, confirm expedition...), so answer "Yes".</summary>
+    private unsafe void AnswerPrompts()
+    {
+        if (!Service.Config.AutoAnswerPrompts || (DateTime.Now - _lastPrompt).TotalSeconds < 1)
+            return;
+        if (GameUi.IsAddonReady("SelectYesno"))
+        {
+            Service.Log.Info("Auto-confirming a Yes/No prompt");
+            GameUi.FireCallback("SelectYesno", 0);
+            _lastPrompt = DateTime.Now;
         }
     }
 
