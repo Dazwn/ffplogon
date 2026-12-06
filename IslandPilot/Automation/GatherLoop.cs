@@ -24,7 +24,9 @@ public sealed unsafe class GatherLoop : Step
 {
     private enum State { Pick, Travel, EnsureMode, Interact, WaitResult, Cooldown }
 
-    private const float InteractRange = 2.8f;
+    private const float InteractRange = 3.0f;
+    /// <summary>The game lets you interact from a bit further away; used when we can't get any closer.</summary>
+    private const float MaxInteractRange = 6.0f;
     private const uint GatherMode = 1;
 
     private State _state = State.Pick;
@@ -216,7 +218,7 @@ public sealed unsafe class GatherLoop : Step
                 Go(State.Cooldown);
             }
         }
-        else if (dist <= InteractRange)
+        else if (dist <= InteractRange + (_node?.HitboxRadius ?? 0))
         {
             VNavmesh.Stop();
             Go(State.EnsureMode);
@@ -234,7 +236,11 @@ public sealed unsafe class GatherLoop : Step
             return StepResult.Running;
         }
 
-        _travel.Tick(_destination, _exploring ? 5 : InteractRange);
+        if (_travel.Tick(_destination, _exploring ? 5 : InteractRange + (_node?.HitboxRadius ?? 0), _exploring ? 0 : MaxInteractRange + (_node?.HitboxRadius ?? 0)) && !_exploring)
+        {
+            Go(State.EnsureMode);
+            return StepResult.Running;
+        }
         Detail = $"{_baseDetail} · {_travel.State}";
         return StepResult.Running;
     }
@@ -243,6 +249,7 @@ public sealed unsafe class GatherLoop : Step
 
     private unsafe StepResult EnsureMode(MJIManager* mji)
     {
+        Detail = $"{_baseDetail} · {(PlayerActions.IsMounted ? "dismounting" : "switching to Gather mode")}";
         if (PlayerActions.IsMounted)
         {
             if ((DateTime.Now - _lastClick).TotalSeconds > 1.5)
@@ -287,6 +294,7 @@ public sealed unsafe class GatherLoop : Step
             .Concat(IslandItems.Gatherables.Select(g => g.ItemId))
             .Distinct()
             .ToDictionary(id => id, IslandItems.Count);
+        Detail = $"{_baseDetail} · gathering";
         Service.Targets.Target = _node;
         TargetSystem.Instance()->InteractWithObject((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)_node.Address, true);
         Go(State.WaitResult);

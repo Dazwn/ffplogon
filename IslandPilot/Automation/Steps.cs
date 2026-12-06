@@ -44,6 +44,8 @@ public sealed class Traveller
     private DateTime _lastRequest;
     private DateTime _mountRequested;
     private int _failedRequests;
+    private DateTime _idleSince;
+    private int _requests;
 
     /// <summary>Human-readable reason for the current travel state (shown in the status bar).</summary>
     public string State { get; private set; } = "";
@@ -53,11 +55,16 @@ public sealed class Traveller
     {
         _lastRequest = _mountRequested = default;
         _failedRequests = 0;
+        _requests = 0;
+        _idleSince = default;
         State = "";
     }
 
-    /// <summary>Returns true once within range. Call every frame.</summary>
-    public bool Tick(Vector3 destination, float range)
+    /// <summary>
+    /// Returns true once within range, or once vnavmesh has walked as close as it can
+    /// (within <paramref name="closeEnough"/>) and stopped. Call every frame.
+    /// </summary>
+    public bool Tick(Vector3 destination, float range, float closeEnough = 0)
     {
         var player = Service.Objects.LocalPlayer;
         if (player == null)
@@ -103,11 +110,25 @@ public sealed class Traveller
         {
             State = $"moving, {dist:F0}y to go";
             _failedRequests = 0;
+            _idleSince = default;
+            return false;
         }
-        else if ((DateTime.Now - _lastRequest).TotalSeconds > 2)
+        // vnavmesh stopped on its own. If we already asked and we're close, that's as near as we can get.
+        if (_requests > 0)
+        {
+            if (_idleSince == default)
+                _idleSince = DateTime.Now;
+            if (dist <= closeEnough && (DateTime.Now - _idleSince).TotalSeconds > 0.5)
+            {
+                State = "arrived (as close as possible)";
+                return true;
+            }
+        }
+        if ((DateTime.Now - _lastRequest).TotalSeconds > 2)
         {
             _lastRequest = DateTime.Now;
-            if (!VNavmesh.MoveTo(destination))
+            _requests++;
+            if (!VNavmesh.MoveCloseTo(destination, Math.Max(0.5f, range - 0.5f)))
                 _failedRequests++;
             if (_failedRequests > 0)
                 State = $"vnavmesh can't find a path ({dist:F0}y away)";
@@ -147,7 +168,7 @@ public sealed class MoveToStep(string where, Vector3 destination, float range = 
         if (!VNavmesh.IsInstalled)
             Service.Chat.PrintError("[Island Pilot] vnavmesh is not installed; can't walk anywhere.");
     }
-    public override StepResult Tick() => !VNavmesh.IsInstalled ? StepResult.Failed : _travel.Tick(destination, range) ? StepResult.Done : StepResult.Running;
+    public override StepResult Tick() => !VNavmesh.IsInstalled ? StepResult.Failed : _travel.Tick(destination, range, range + 4) ? StepResult.Done : StepResult.Running;
     public override void OnAbort() => VNavmesh.Stop();
 }
 

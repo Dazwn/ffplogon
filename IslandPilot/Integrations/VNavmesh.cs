@@ -13,6 +13,7 @@ public static class VNavmesh
     private static ICallGateSubscriber<bool>? _isReady;
     private static ICallGateSubscriber<float>? _buildProgress;
     private static ICallGateSubscriber<Vector3, bool, bool>? _pathfindAndMoveTo;
+    private static ICallGateSubscriber<Vector3, bool, float, bool>? _pathfindAndMoveCloseTo;
     private static ICallGateSubscriber<bool>? _pathfindInProgress;
     private static ICallGateSubscriber<bool>? _pathIsRunning;
     private static ICallGateSubscriber<object>? _stop;
@@ -25,6 +26,7 @@ public static class VNavmesh
         _isReady = pi.GetIpcSubscriber<bool>("vnavmesh.Nav.IsReady");
         _buildProgress = pi.GetIpcSubscriber<float>("vnavmesh.Nav.BuildProgress");
         _pathfindAndMoveTo = pi.GetIpcSubscriber<Vector3, bool, bool>("vnavmesh.SimpleMove.PathfindAndMoveTo");
+        _pathfindAndMoveCloseTo = pi.GetIpcSubscriber<Vector3, bool, float, bool>("vnavmesh.SimpleMove.PathfindAndMoveCloseTo");
         _pathfindInProgress = pi.GetIpcSubscriber<bool>("vnavmesh.SimpleMove.PathfindInProgress");
         _pathIsRunning = pi.GetIpcSubscriber<bool>("vnavmesh.Path.IsRunning");
         _stop = pi.GetIpcSubscriber<object>("vnavmesh.Path.Stop");
@@ -39,6 +41,10 @@ public static class VNavmesh
     public static bool IsBusy => Try(() => _pathfindInProgress!.InvokeFunc() || _pathIsRunning!.InvokeFunc(), false);
 
     public static bool MoveTo(Vector3 destination) => Try(() => _pathfindAndMoveTo!.InvokeFunc(destination, false), false);
+
+    /// <summary>Walk until within <paramref name="range"/> of the destination (works for targets inside obstacles, like trees).</summary>
+    public static bool MoveCloseTo(Vector3 destination, float range)
+        => Try(() => _pathfindAndMoveCloseTo!.InvokeFunc(destination, false, range), false) || MoveTo(destination);
 
     /// <summary>Snap a map position (X/Z, height unknown) onto walkable ground. Returns null if there's none nearby.</summary>
     public static Vector3? GroundAt(float x, float z)
