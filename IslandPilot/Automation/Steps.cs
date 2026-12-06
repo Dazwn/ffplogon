@@ -196,7 +196,7 @@ public sealed unsafe class InteractStep(string what, Vector3 near, uint baseId, 
             return StepResult.Failed;
         }
         Service.Targets.Target = obj;
-        TargetSystem.Instance()->InteractWithObject((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address, true);
+        TargetSystem.Instance()->OpenObjectInteraction((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address);
         return StepResult.Running;
     }
 

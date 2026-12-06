@@ -310,7 +310,7 @@ public sealed unsafe class GatherLoop : Step
             .ToDictionary(id => id, IslandItems.Count);
         Detail = $"{_baseDetail} · gathering";
         Service.Targets.Target = _node;
-        TargetSystem.Instance()->InteractWithObject((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)_node.Address, true);
+        TargetSystem.Instance()->OpenObjectInteraction((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)_node.Address);
         PassiveLearner.Suspended = true;
         Go(State.WaitResult);
         return StepResult.Running;

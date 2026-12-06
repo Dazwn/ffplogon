@@ -48,9 +48,36 @@ public static class IslandItems
         .Where(n => n.Length > 0)
         .ToHashSet(System.StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Is this object an island gathering node? (They're event objects, not regular gathering points.)</summary>
+    private static HashSet<uint>? _nodeBaseIds;
+
+    /// <summary>
+    /// Object ids (BaseId) of island gathering nodes, straight from the game data: each MJIGatheringObject row
+    /// names its node via EObjName, whose row id is the same id the in-world event object uses.
+    /// Also matches EObj rows that use the same scene file (SGB) as a gathering object, as a second route.
+    /// </summary>
+    public static HashSet<uint> DataNodeBaseIds => _nodeBaseIds ??= LoadNodeIds();
+
+    private static HashSet<uint> LoadNodeIds()
+    {
+        var ids = new HashSet<uint>();
+        var sgbs = new HashSet<uint>();
+        foreach (var r in Service.Data.GetExcelSheet<MJIGatheringObject>())
+        {
+            if (r.Name.RowId != 0)
+                ids.Add(r.Name.RowId);
+            if (r.SGB.RowId != 0)
+                sgbs.Add(r.SGB.RowId);
+        }
+        foreach (var e in Service.Data.GetExcelSheet<EObj>())
+            if (e.SgbPath.RowId != 0 && sgbs.Contains(e.SgbPath.RowId))
+                ids.Add(e.RowId);
+        Service.Log.Info($"Island node ids from game data: {ids.Count}");
+        return ids;
+    }
+
+    /// <summary>Is this object an island gathering node?</summary>
     public static bool IsGatherNode(Dalamud.Game.ClientState.Objects.Types.IGameObject o)
-        => o.BaseId != 0 && Service.Config.NodeBaseIds.Contains(o.BaseId)
+        => o.BaseId != 0 && (DataNodeBaseIds.Contains(o.BaseId) || Service.Config.NodeBaseIds.Contains(o.BaseId))
            || o.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.GatheringPoint
            || o.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && NodeNames.Contains(o.Name.TextValue);
 

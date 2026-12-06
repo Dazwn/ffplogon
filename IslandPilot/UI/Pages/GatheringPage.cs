@@ -173,7 +173,7 @@ internal static class GatheringPage
             sb.AppendLine($"Map: size {map.SizeFactor} offset {map.OffsetX},{map.OffsetY}");
 
         var nodes = Service.Objects.Where(IslandItems.IsGatherNode).ToList();
-        sb.AppendLine($"Gathering nodes visible: {nodes.Count} (targetable {nodes.Count(n => n.IsTargetable)})  known node names: {IslandItems.NodeNames.Count}");
+        sb.AppendLine($"Gathering nodes visible: {nodes.Count} (targetable {nodes.Count(n => n.IsTargetable)})  node ids from data: {IslandItems.DataNodeBaseIds.Count}");
         if (player != null)
         {
             // Also list the closest objects of any kind, in case nodes are a type we don't recognise yet.
