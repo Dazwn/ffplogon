@@ -21,7 +21,7 @@ public sealed class MainWindow : Window
     private bool _minimized;
     private bool _restorePending;
     private Vector2 _restoreSize = new(900, 600);
-    private static readonly Vector2 MinimizedSize = new(420, 98);
+    private Vector2 MinimizedSize => new(_plugin.Runner.IsRunning ? 250 : 210, 40);
     private static readonly WindowSizeConstraints NormalConstraints = new() { MinimumSize = new Vector2(720, 460), MaximumSize = new Vector2(2000, 1600) };
 
     private static readonly (Page Page, FontAwesomeIcon Icon, string Label)[] Nav =
@@ -83,12 +83,12 @@ public sealed class MainWindow : Window
     public override void Draw()
     {
         var snap = _plugin.Snapshot;
-        DrawHeader(snap);
         if (_minimized)
         {
-            DrawStatusBar(46);
+            DrawMini();
             return;
         }
+        DrawHeader(snap);
         _restoreSize = ImGui.GetWindowSize();
 
         var footer = 46f;
@@ -158,6 +158,44 @@ public sealed class MainWindow : Window
         if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left))
             ImGui.SetWindowPos(ImGui.GetWindowPos() + ImGui.GetIO().MouseDelta);
         ImGui.SetCursorScreenPos(pos + new Vector2(0, h));
+    }
+
+    /// <summary>Minimized: just the logo, the name, a restore button (and stop while automating). Drag to move.</summary>
+    private void DrawMini()
+    {
+        var dl = ImGui.GetWindowDrawList();
+        var pos = ImGui.GetCursorScreenPos();
+        var size = ImGui.GetContentRegionAvail();
+        dl.AddRectFilledMultiColor(pos, pos + size, Theme.U32(Theme.AccentDim), Theme.U32(Theme.Bg), Theme.U32(Theme.Bg), Theme.U32(Theme.AccentDim));
+
+        var running = _plugin.Runner.IsRunning;
+        var alpha = running ? 0.6f + 0.4f * MathF.Sin((float)ImGui.GetTime() * 5f) : 1f;
+        ImGui.SetCursorScreenPos(pos + new Vector2(12, 11));
+        Widgets.Icon(running ? FontAwesomeIcon.Robot : FontAwesomeIcon.Umbrella, Theme.Accent with { W = alpha });
+        ImGui.SameLine();
+        ImGui.TextColored(Theme.Text, "ISLAND PILOT");
+        if (ImGui.IsItemHovered() && running)
+            ImGui.SetTooltip(_plugin.Runner.Status);
+
+        var buttons = running ? 2 : 1;
+        ImGui.SetCursorScreenPos(pos + new Vector2(size.X - 8 - buttons * 34, 6));
+        if (running)
+        {
+            using (ImRaii.PushColor(ImGuiCol.Button, Theme.Bad with { W = 0.8f }))
+                if (Widgets.IconButton("ministop", FontAwesomeIcon.Stop, "Stop automation"))
+                    _plugin.Runner.Stop();
+            ImGui.SameLine(0, 4);
+        }
+        if (Widgets.IconButton("restore", FontAwesomeIcon.WindowMaximize, "Restore"))
+            ToggleMinimized();
+
+        // drag anywhere else to move, double-click to restore
+        ImGui.SetCursorScreenPos(pos);
+        ImGui.InvisibleButton("##minidrag", new Vector2(size.X - 12 - buttons * 34, size.Y));
+        if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left))
+            ImGui.SetWindowPos(ImGui.GetWindowPos() + ImGui.GetIO().MouseDelta);
+        if (ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
+            ToggleMinimized();
     }
 
     private void DrawNav()

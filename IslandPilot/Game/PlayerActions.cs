@@ -12,7 +12,19 @@ public static unsafe class PlayerActions
 
     private static DateTime _mountBlockedUntil;
 
-    public static bool IsMounted => Service.Condition[ConditionFlag.Mounted];
+    /// <summary>Any kind of mounted state (island mounts may set a different flag than normal ones).</summary>
+    public static bool IsMounted
+    {
+        get
+        {
+            if (Service.Condition[ConditionFlag.Mounted]
+                || Service.Condition[ConditionFlag.RidingPillion] || Service.Condition[ConditionFlag.Mounting]
+                || Service.Condition[ConditionFlag.MountOrOrnamentTransition])
+                return true;
+            var p = Service.Objects.LocalPlayer;
+            return p != null && ((FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)p.Address)->IsMounted();
+        }
+    }
 
     public static bool IsBusy
         => Service.Condition[ConditionFlag.Casting] || Service.Condition[ConditionFlag.OccupiedInEvent]

@@ -40,6 +40,9 @@ public sealed unsafe class GatherLoop : Step
     private Dictionary<uint, int> _before = new();
     private readonly Dictionary<string, DateTime> _recentlyUsed = new(); // node key -> when we gathered it
     private readonly Dictionary<uint, int> _stalls = new();
+    private int _interactAttempts;
+    private DateTime _dismountedAt;
+    private bool _sawBusy;
 
     public string Detail { get; private set; } = "";
     private string _baseDetail = "";
@@ -235,6 +238,7 @@ public sealed unsafe class GatherLoop : Step
         else if (dist <= InteractRange + (_node?.HitboxRadius ?? 0))
         {
             VNavmesh.Stop();
+            _interactAttempts = 0;
             Go(State.EnsureMode);
             return StepResult.Running;
         }
@@ -252,6 +256,7 @@ public sealed unsafe class GatherLoop : Step
 
         if (_travel.Tick(_destination, _exploring ? 5 : InteractRange + (_node?.HitboxRadius ?? 0), _exploring ? 0 : MaxInteractRange + (_node?.HitboxRadius ?? 0)) && !_exploring)
         {
+            _interactAttempts = 0;
             Go(State.EnsureMode);
             return StepResult.Running;
         }
@@ -266,6 +271,7 @@ public sealed unsafe class GatherLoop : Step
         Detail = $"{_baseDetail} · {(PlayerActions.IsMounted ? "dismounting" : "switching to Gather mode")}";
         if (PlayerActions.IsMounted)
         {
+            _dismountedAt = DateTime.Now;
             if ((DateTime.Now - _lastClick).TotalSeconds > 1.5)
             {
                 _lastClick = DateTime.Now;
@@ -275,6 +281,8 @@ public sealed unsafe class GatherLoop : Step
                 return StepResult.Failed;
             return StepResult.Running;
         }
+        if ((DateTime.Now - _dismountedAt).TotalSeconds < 0.8)
+            return StepResult.Running; // let the dismount animation finish
         if (mji->CurrentMode == GatherMode)
         {
             GameUi.FireCallback("ContextIconMenu", -1); // close the mode menu if we opened it
@@ -312,6 +320,8 @@ public sealed unsafe class GatherLoop : Step
         Service.Targets.Target = _node;
         TargetSystem.Instance()->OpenObjectInteraction((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)_node.Address);
         PassiveLearner.Suspended = true;
+        _interactAttempts++;
+        _sawBusy = false;
         Go(State.WaitResult);
         return StepResult.Running;
     }
@@ -324,6 +334,19 @@ public sealed unsafe class GatherLoop : Step
                    || Service.Condition[ConditionFlag.Gathering] || Service.Condition[ConditionFlag.ExecutingGatheringAction];
         var gains = _before.Select(kv => (Id: kv.Key, Gain: IslandItems.Count(kv.Key) - kv.Value)).Where(x => x.Gain > 0).ToList();
         var nodeGone = _node == null || !_node.IsTargetable;
+        if (busy)
+            _sawBusy = true;
+
+        // The interaction didn't start at all (e.g. the game used it to dismount us): retry quickly
+        // instead of waiting for the full timeout.
+        if (!_sawBusy && gains.Count == 0 && !nodeGone && Elapsed > 1.5)
+        {
+            if (_interactAttempts < 3)
+            {
+                Go(PlayerActions.IsMounted ? State.EnsureMode : State.Interact);
+                return StepResult.Running;
+            }
+        }
 
         if ((gains.Count > 0 || nodeGone) && !busy && Elapsed > 1.0 || Elapsed > 10)
         {
