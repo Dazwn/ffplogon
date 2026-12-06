@@ -58,7 +58,15 @@ internal static class BuildPage
                     Widgets.Pill("LANDMARK", Theme.TextDim);
                 }
 
-                if (!p.CanAfford)
+                if (p.CanAfford)
+                {
+                    var routine = Automation.BuildFlow.Create(p, out var why);
+                    if (Widgets.PrimaryButton("Go there & build", routine != null && !plugin.Runner.IsRunning) && routine != null)
+                        plugin.Runner.Enqueue(routine);
+                    if (why != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                        ImGui.SetTooltip(why);
+                }
+                else
                 {
                     var gatherable = p.Materials.Any(m => m.Missing > 0 && m.Gatherable);
                     if (Widgets.PrimaryButton("Gather missing", gatherable))

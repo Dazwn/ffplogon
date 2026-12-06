@@ -1,0 +1,110 @@
+using System;
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
+using IslandPilot.Game;
+
+namespace IslandPilot.Automation;
+
+/// <summary>
+/// After talking to a building: answer its menus until the construction window is open (or construction started).
+/// Picks menu options that look like "upgrade / expand / construct / build", confirms Yes/No prompts.
+/// Stops and hands over to the player if it sees a menu it doesn't understand or the construction window itself
+/// (whose final button isn't documented anywhere yet; the click recorder captures it).
+/// </summary>
+public sealed class BuildMenuStep(string projectName) : Step
+{
+    private static readonly Regex UpgradeWords = new(@"upgrad|expan|construct|build|enhance|renovat|improv|ausbau|bau|amélior|agrand|construi|増築|改築|建設",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private DateTime _lastClick;
+    public string? Outcome { get; private set; }
+    public override string Description => $"Choose 'upgrade' for {projectName}";
+    public override float Timeout => 20f;
+
+    public override StepResult Tick()
+    {
+        // Construction window is open: we've done what we safely can.
+        foreach (var name in new[] { "MJIBuilding", "MJIBuildingMove", "MJIConstruction" })
+            if (GameUi.IsAddonReady(name))
+            {
+                Service.Chat.Print($"[Island Pilot] The construction window for {projectName} is open. Press the final button to start building. " +
+                                   "(Turn on Settings → Click recorder first and send the log, so I can automate this click too.)");
+                return StepResult.Done;
+            }
+
+        if ((DateTime.Now - _lastClick).TotalSeconds < 0.8)
+            return StepResult.Running;
+
+        if (GameUi.IsAddonReady("SelectYesno"))
+        {
+            GameUi.FireCallback("SelectYesno", 0);
+            _lastClick = DateTime.Now;
+            return StepResult.Running;
+        }
+
+        if (Menus.AnyOpen())
+        {
+            var chosen = Menus.Select(UpgradeWords, out var seen);
+            _lastClick = DateTime.Now;
+            if (chosen != null)
+            {
+                Service.Log.Info($"Build: chose '{chosen}' from [{string.Join(" | ", seen)}]");
+                return StepResult.Running;
+            }
+            Service.Chat.PrintError($"[Island Pilot] I don't know which option builds {projectName}. Options were: {string.Join(" | ", seen)}. " +
+                                    "Pick it yourself; tell me which one it was so I can add it.");
+            return StepResult.Done;
+        }
+        return StepResult.Running;
+    }
+}
+
+public static class BuildFlow
+{
+    /// <summary>Which recorded spot belongs to a facility (by name), if any.</summary>
+    public static IslandSpot? SpotFor(BuildProject p)
+    {
+        if (p.Kind != ProjectKind.Facility)
+            return null;
+        var n = p.Name.ToLowerInvariant();
+        if (n.Contains("workshop")) return IslandSpot.Workshop;
+        if (n.Contains("granar")) return IslandSpot.Granary;
+        if (n.Contains("crop") || n.Contains("farm")) return IslandSpot.Farm;
+        if (n.Contains("pasture") || n.Contains("corral")) return IslandSpot.Pasture;
+        if (n.Contains("cabin")) return IslandSpot.Cabin;
+        return null;
+    }
+
+    public static Routine? Create(BuildProject p, out string? whyNot)
+    {
+        if (!p.CanAfford)
+        {
+            whyNot = "You don't have all the materials yet.";
+            return null;
+        }
+        if (SpotFor(p) is not { } spot)
+        {
+            whyNot = p.Kind == ProjectKind.Landmark
+                ? "Landmarks are placed on empty plots; automatic placement comes later."
+                : "I don't know where this building is yet.";
+            return null;
+        }
+        if (!Service.Config.Spots.TryGetValue(spot, out var saved))
+        {
+            whyNot = $"Record the {spot} location on the Setup page first.";
+            return null;
+        }
+        whyNot = null;
+        return new Routine
+        {
+            Name = $"Build {p.Name} (level {p.Level})",
+            Steps = new List<Step>
+            {
+                new MoveToStep(spot.ToString(), saved.Position, 2.5f),
+                new DismountStep(),
+                new InteractStep(saved.Label.Length > 0 ? saved.Label : spot.ToString(), saved.Position, saved.BaseId),
+                new BuildMenuStep(p.Name),
+            },
+        };
+    }
+}

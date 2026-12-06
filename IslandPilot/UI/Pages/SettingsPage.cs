@@ -51,5 +51,29 @@ internal static class SettingsPage
 
         if (changed)
             c.Save();
+
+        ImGui.Spacing();
+        ImGui.TextColored(Theme.TextDim, "CLICK RECORDER (helps teach Island Pilot new automations)");
+        ImGui.TextWrapped("Start recording, do the thing by hand in the game (e.g. upgrade a building), stop, then copy the log and send it to the developer. It only watches; it never clicks anything.");
+        var rec = plugin.Recorder;
+        if (!rec.Recording)
+        {
+            if (Widgets.PrimaryButton("Start recording"))
+                rec.Start();
+        }
+        else
+        {
+            using (ImRaii.PushColor(ImGuiCol.Button, Theme.Bad with { W = 0.8f }))
+                if (ImGui.Button("Stop recording"))
+                    rec.Stop();
+            ImGui.SameLine();
+            Widgets.Pill("RECORDING", Theme.Bad);
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Copy log"))
+            ImGui.SetClipboardText(rec.Text);
+        using (ImRaii.Child("##reclog", new System.Numerics.Vector2(0, 160), true))
+            foreach (var line in rec.Lines)
+                ImGui.TextColored(Theme.TextDim, line);
     }
 }

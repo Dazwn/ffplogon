@@ -32,3 +32,10 @@ No other plugin is needed. Everything else is done with the game's own functions
 
 - 🧪 Mount Roulette = general action 9, Dismount = general action 23.
 - ✅ vnavmesh `PathfindAndMoveCloseTo` stops next to obstacles (trees/rocks) instead of trying to walk into them.
+
+## Construction / upgrades
+
+- ✅ The game has a construction agent/window (`MJIBuilding`, plus `MJIBuildingMove`). Plot and landmark placements are in `MJIManager` / `IslandState`.
+- ❓ No plugin or public source documents the callback the construction window's final button sends. Visland doesn't automate construction.
+- 🧪 Island Pilot's "Go there & build" travels to the facility, interacts, answers menus (picks options like *Upgrade/Expand/Construct*, confirms Yes/No) and stops at the construction window.
+- 🧪 **Click recorder** (Settings): hooks `AtkUnitBase.FireCallback` read-only and logs every window opened plus every callback. One recorded manual upgrade gives us the exact final click to automate.

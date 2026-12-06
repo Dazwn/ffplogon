@@ -23,6 +23,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public static Plugin? Instance { get; private set; }
     public TaskRunner Runner { get; }
+    public ClickRecorder Recorder { get; }
     public IslandSnapshot Snapshot { get; private set; } = IslandSnapshot.Empty;
     public List<Recommendation> Recommendations { get; private set; } = new();
     public List<BuildProject> Projects { get; private set; } = new();
@@ -37,6 +38,7 @@ public sealed class Plugin : IDalamudPlugin
         VNavmesh.Init();
         Visland.Init();
         Runner = new TaskRunner();
+        Recorder = new ClickRecorder();
 
         _main = new MainWindow(this);
         _windows.AddWindow(_main);
@@ -58,6 +60,7 @@ public sealed class Plugin : IDalamudPlugin
         Service.Commands.RemoveHandler(Command);
         Service.Commands.RemoveHandler(ShortCommand);
         Runner.Dispose();
+        Recorder.Dispose();
         _windows.RemoveAllWindows();
         Instance = null;
     }
