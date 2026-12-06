@@ -50,8 +50,39 @@ public static class PassiveLearner
         _last = now;
     }
 
+    private static Dictionary<string, HashSet<uint>>? _typeGives;
+
+    /// <summary>A node "type": its object id, or its name if the id is unknown.</summary>
+    public static string TypeKey(uint baseId, string name) => baseId != 0 ? $"#{baseId}" : name;
+    public static string TypeKey(IGameObject o) => TypeKey(o.BaseId, o.Name.TextValue);
+
+    /// <summary>Node type -> every item any node of that type has ever given.</summary>
+    public static Dictionary<string, HashSet<uint>> TypeGives
+    {
+        get
+        {
+            if (_typeGives != null)
+                return _typeGives;
+            _typeGives = new();
+            foreach (var n in Service.Config.LearnedNodes.Values)
+            {
+                var key = TypeKey(n.BaseId, n.Name);
+                if (!_typeGives.TryGetValue(key, out var set))
+                    _typeGives[key] = set = new();
+                set.UnionWith(n.Yields.Keys);
+            }
+            return _typeGives;
+        }
+    }
+
+    /// <summary>Do we know anything about this node type yet?</summary>
+    public static bool TypeKnown(IGameObject o) => TypeGives.ContainsKey(TypeKey(o));
+    public static bool TypeGivesItem(IGameObject o, uint item) => TypeGives.TryGetValue(TypeKey(o), out var s) && s.Contains(item);
+    public static void InvalidateTypes() => _typeGives = null;
+
     public static void Record(IGameObject node, IEnumerable<(uint Item, int Gain)> gains)
     {
+        InvalidateTypes();
         var key = LearnedNode.Key(node.Position);
         var info = Service.Config.LearnedNodes.GetValueOrDefault(key) ?? new LearnedNode
         {

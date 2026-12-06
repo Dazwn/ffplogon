@@ -129,7 +129,21 @@ internal static class GatheringPage
         {
             c.LearnedNodes.Clear();
             c.NodeBaseIds.Clear();
+            PassiveLearner.InvalidateTypes();
             c.Save();
+        }
+
+        // --- node types ---
+        if (PassiveLearner.TypeGives.Count > 0 && ImGui.CollapsingHeader($"Node types ({PassiveLearner.TypeGives.Count})"))
+        {
+            foreach (var (type, items) in PassiveLearner.TypeGives)
+            {
+                var name = c.LearnedNodes.Values.FirstOrDefault(n => PassiveLearner.TypeKey(n.BaseId, n.Name) == type)?.Name ?? type;
+                var count = c.LearnedNodes.Values.Count(n => PassiveLearner.TypeKey(n.BaseId, n.Name) == type);
+                ImGui.TextColored(Theme.Text, $"{name}");
+                ImGui.SameLine();
+                ImGui.TextColored(Theme.TextDim, $"({count} known spots) gives: {string.Join(", ", items.Select(IslandItems.ItemName))}");
+            }
         }
 
         // --- learned nodes ---

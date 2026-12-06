@@ -33,7 +33,8 @@ public sealed unsafe class GatherLoop : Step
     private GatherTarget? _target;
     private Vector3 _destination;
     private IGameObject? _node;
-    private bool _exploring; // walking to the area centre because no node is visible
+    private bool _exploring; // walking somewhere because no suitable node is visible
+    private bool _toKnownSpot; // ...namely to a remembered spot of a matching node type
     private DateTime _stateStarted;
     private readonly Traveller _travel = new();
     private DateTime _lastClick;
@@ -107,20 +108,28 @@ public sealed unsafe class GatherLoop : Step
             return StepResult.Done;
         }
 
-        // Prefer the material with a visible node closest to us, so we don't zig-zag across the island.
+        // Priority: (1) a visible node of a type known to give something we need (nearest wins),
+        // (2) a remembered spot of such a type that's out of view, (3) only then try unknown node types.
         GatherTarget? best = null;
         IGameObject? bestNode = null;
         var bestDist = float.MaxValue;
         foreach (var t in todo)
-        {
-            var node = FindNode(t.ItemId, player.Position);
-            if (node == null)
-                continue;
-            var d = Vector3.Distance(node.Position, player.Position);
-            if (d < bestDist)
-            {
+            if (FindNode(t.ItemId, player.Position, allowUnknownTypes: false) is { } node
+                && Vector3.Distance(node.Position, player.Position) is var d && d < bestDist)
                 (best, bestNode, bestDist) = (t, node, d);
-            }
+
+        if (bestNode == null && !todo.Any(t => LearnedPositionFor(t.ItemId, player.Position) != null))
+        {
+            foreach (var t in todo)
+                if (FindNode(t.ItemId, player.Position) is { } node
+                    && Vector3.Distance(node.Position, player.Position) is var d && d < bestDist)
+                    (best, bestNode, bestDist) = (t, node, d);
+        }
+        else if (bestNode == null)
+        {
+            best = todo.Where(t => LearnedPositionFor(t.ItemId, player.Position) != null)
+                .OrderBy(t => Vector3.Distance(LearnedPositionFor(t.ItemId, player.Position)!.Value, player.Position))
+                .First();
         }
 
         _target = best ?? todo[0];
@@ -130,17 +139,21 @@ public sealed unsafe class GatherLoop : Step
         {
             _exploring = false;
             _destination = _node.Position;
-            Detail = _baseDetail = $"{name}: going to {_node.Name}";
+            Detail = _baseDetail = PassiveLearner.TypeGivesItem(_node, _target.ItemId)
+                ? $"{name}: going to {_node.Name}"
+                : $"{name}: trying an unknown node ({_node.Name})";
         }
         else if (LearnedPositionFor(_target.ItemId, player.Position) is { } learned)
         {
             _exploring = true; // node not loaded yet; walk to where we've seen it before
+            _toKnownSpot = true;
             _destination = learned;
-            Detail = _baseDetail = $"{name}: heading to a known spot";
+            Detail = _baseDetail = $"{name}: heading to a known {name} spot";
         }
         else if (IslandItems.Gatherable(_target.ItemId) is { } g && AreaPlausible(g, player.Position))
         {
             _exploring = true;
+            _toKnownSpot = false;
             var c = g.WorldCenter;
             _destination = VNavmesh.GroundAt(c.X, c.Y) ?? new Vector3(c.X, player.Position.Y, c.Y);
             Detail = _baseDetail = $"{name}: exploring its gathering area";
@@ -158,41 +171,36 @@ public sealed unsafe class GatherLoop : Step
         return StepResult.Running;
     }
 
-    /// <summary>Find a targetable node that should give this item.</summary>
-    private IGameObject? FindNode(uint itemId, Vector3 from)
+    /// <summary>
+    /// Find a targetable node for this item, by node TYPE:
+    ///   1) nearest visible node whose type is known to give the item
+    ///   2) nearest visible node of a type we've never gathered (to learn it), if allowed
+    /// Node types known NOT to give the item are skipped.
+    /// </summary>
+    private IGameObject? FindNode(uint itemId, Vector3 from, bool allowUnknownTypes = true)
     {
-        var area = IslandItems.Gatherable(itemId);
         var nodes = Service.Objects.Where(o => IslandItems.IsGatherNode(o) && o.IsTargetable && !RecentlyUsed(o.Position)).ToList();
 
-        // 1) nodes we know give this item (best yield first, then nearest)
-        var known = nodes
-            .Select(o => (Obj: o, Info: Service.Config.LearnedNodes.GetValueOrDefault(LearnedNode.Key(o.Position))))
-            .Where(x => x.Info != null && x.Info.Yields.ContainsKey(itemId))
-            .OrderBy(x => Vector3.Distance(x.Obj.Position, from))
-            .Select(x => x.Obj)
+        var matching = nodes.Where(o => PassiveLearner.TypeGivesItem(o, itemId))
+            .OrderBy(o => Vector3.Distance(o.Position, from))
             .FirstOrDefault();
-        if (known != null)
-            return known;
+        if (matching != null || !allowUnknownTypes)
+            return matching;
 
-        var unknown = nodes.Where(o => !Service.Config.LearnedNodes.ContainsKey(LearnedNode.Key(o.Position))).ToList();
+        var unknownTypes = nodes.Where(o => !PassiveLearner.TypeKnown(o)).ToList();
 
-        // 2) unknown nodes inside the gathering-log area
+        // Prefer unknown types inside the gathering-log area (if that estimate is usable).
+        var area = IslandItems.Gatherable(itemId);
         if (area != null && AreaPlausible(area, from))
         {
-            var centre = area.WorldCenter;
-            var radius = area.WorldRadius + 10;
-            var inArea = unknown
-                .Where(o => Vector2.Distance(new Vector2(o.Position.X, o.Position.Z), centre) <= radius)
+            var inArea = unknownTypes
+                .Where(o => Vector2.Distance(new Vector2(o.Position.X, o.Position.Z), area.WorldCenter) <= area.WorldRadius + 10)
                 .OrderBy(o => Vector3.Distance(o.Position, from))
                 .FirstOrDefault();
             if (inArea != null)
                 return inArea;
         }
-
-        // 3) any node we haven't tried yet: gather it to learn what it gives.
-        return unknown
-            .OrderBy(o => Vector3.Distance(o.Position, from))
-            .FirstOrDefault();
+        return unknownTypes.OrderBy(o => Vector3.Distance(o.Position, from)).FirstOrDefault();
     }
 
     /// <summary>
@@ -202,12 +210,17 @@ public sealed unsafe class GatherLoop : Step
     private static bool AreaPlausible(GatherableItem area, Vector3 from)
         => Vector2.Distance(area.WorldCenter, new Vector2(from.X, from.Z)) < 450;
 
+    /// <summary>Nearest remembered spot of a node type that gives this item (nodes respawn in place).</summary>
     private Vector3? LearnedPositionFor(uint itemId, Vector3 from)
-        => Service.Config.LearnedNodes.Values
-            .Where(n => n.Yields.ContainsKey(itemId) && !RecentlyUsed(n.Position))
+    {
+        var types = PassiveLearner.TypeGives.Where(kv => kv.Value.Contains(itemId)).Select(kv => kv.Key).ToHashSet();
+        return Service.Config.LearnedNodes.Values
+            .Where(n => types.Contains(PassiveLearner.TypeKey(n.BaseId, n.Name)) && !RecentlyUsed(n.Position))
+            .Where(n => Vector3.Distance(n.Position, from) > 8) // we'd see it if it were up
             .OrderBy(n => Vector3.Distance(n.Position, from))
             .Select(n => (Vector3?)n.Position)
             .FirstOrDefault();
+    }
 
     private bool RecentlyUsed(Vector3 p)
         => _recentlyUsed.TryGetValue(LearnedNode.Key(p), out var t) && (DateTime.Now - t).TotalSeconds < 120;
@@ -220,7 +233,7 @@ public sealed unsafe class GatherLoop : Step
         if (_exploring)
         {
             // While exploring, keep looking: as soon as a suitable node shows up, go for it.
-            if (FindNode(_target!.ItemId, player.Position) is { } n)
+            if (FindNode(_target!.ItemId, player.Position, allowUnknownTypes: !_toKnownSpot) is { } n)
             {
                 VNavmesh.Stop();
                 _node = n;
