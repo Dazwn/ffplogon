@@ -46,8 +46,8 @@ internal static class SetupPage
         ImGui.Separator();
         ImGui.Spacing();
         ImGui.TextColored(Theme.TextDim, "BUILDING LOCATIONS");
-        ImGui.TextWrapped("Walk to each building, target the sign/board you normally talk to, then press Record. " +
-                          "Island Pilot will walk there and talk to that same object when automating.");
+        ImGui.TextWrapped("Found automatically: just walk around your island, or open a building's window yourself once, " +
+                          "and Island Pilot remembers where it is. Manual recording below is only a fallback if something is found wrong.");
         ImGui.Spacing();
 
         var target = Service.Targets.Target;
@@ -69,11 +69,11 @@ internal static class SetupPage
             ImGui.TableNextColumn();
             var built = !s.OnIsland || s.IsBuilt(spot);
             if (Service.Config.Spots.TryGetValue(spot, out var saved))
-                ImGui.TextColored(Theme.Good, $"{(saved.Label.Length > 0 ? saved.Label : "position")}  ({saved.Position.X:F0}, {saved.Position.Z:F0})");
+                ImGui.TextColored(Theme.Good, $"{(saved.Label.Length > 0 ? saved.Label : "position")}  ({saved.Position.X:F0}, {saved.Position.Z:F0}){(saved.Scanned ? "  · auto-found" : "")}");
             else if (!built)
                 ImGui.TextColored(Theme.TextDim, "not built yet - nothing to record (unlocks as your island rank goes up)");
             else
-                ImGui.TextColored(Theme.Warn, "built - not recorded yet");
+                ImGui.TextColored(Theme.Warn, "not found yet - walk near it or open it once");
             ImGui.TableNextColumn();
             using (ImRaii.Disabled(!s.OnIsland || Service.Objects.LocalPlayer == null))
                 if (ImGui.SmallButton($"Record##{spot}"))

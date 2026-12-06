@@ -22,6 +22,8 @@ public sealed class SavedSpot
     /// <summary>The game object (sign board / NPC) to interact with there; 0 = nearest event object.</summary>
     public uint BaseId { get; set; }
     public string Label { get; set; } = "";
+    /// <summary>True when found automatically by scanning (Position is the object itself, not a standing spot).</summary>
+    public bool Scanned { get; set; }
 }
 
 [Serializable]

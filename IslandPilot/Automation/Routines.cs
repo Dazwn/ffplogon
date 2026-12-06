@@ -127,15 +127,15 @@ public static unsafe class Routines
         }
         if (!Service.Config.Spots.TryGetValue(spot, out var saved))
         {
-            whyNot = $"Record the {spot} location first (stand next to it, target its sign and press 'Record').";
+            whyNot = $"I haven't found your {spot.ToString().ToLowerInvariant()} yet. Walk near it once (or open it yourself) and I'll remember it.";
             return null;
         }
         whyNot = null;
         var steps = new List<Step>
         {
-            new MoveToStep(spot.ToString(), saved.Position, 2.5f),
+            new MoveToStep(spot.ToString(), saved.Position, saved.Scanned ? 4f : 2.5f),
             new DismountStep(),
-            new InteractStep(saved.Label.Length > 0 ? saved.Label : spot.ToString(), saved.Position, saved.BaseId),
+            new InteractStep(saved.Label.Length > 0 ? saved.Label : spot.ToString(), saved.Position, saved.BaseId, saved.Scanned ? 3f : 6f),
             new WaitForAddonStep(addon),
         };
         steps.AddRange(work);

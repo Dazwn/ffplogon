@@ -34,8 +34,8 @@ public static class RecommendationEngine
 
         var missingSpots = Enum.GetValues<IslandSpot>().Where(p => p != IslandSpot.Cabin && s.IsBuilt(p) && !Service.Config.Spots.ContainsKey(p)).ToList();
         if (missingSpots.Count > 0)
-            list.Add(new(Priority.Suggested, "Setup", $"Record {missingSpots.Count} building location(s)",
-                $"Missing: {string.Join(", ", missingSpots)}. Needed once so automation knows where to walk (Setup page)."));
+            list.Add(new(Priority.Suggested, "Setup", $"{missingSpots.Count} building location(s) not found yet",
+                $"Missing: {string.Join(", ", missingSpots)}. Just walk past them (or open them once yourself) and Island Pilot remembers them automatically."));
 
         // Rank
         if (s.XpToNext > 0 && s.Xp >= s.XpToNext)

@@ -104,7 +104,7 @@ public static class BuildFlow
         }
         if (!Service.Config.Spots.TryGetValue(spot, out var saved))
         {
-            whyNot = $"Record the {spot} location on the Setup page first.";
+            whyNot = $"I haven't found your {spot.ToString().ToLowerInvariant()} yet. Walk near it once (or open it yourself) and I'll remember it.";
             return null;
         }
         whyNot = null;
@@ -113,9 +113,9 @@ public static class BuildFlow
             Name = $"Build {p.Name} (level {p.Level})",
             Steps = new List<Step>
             {
-                new MoveToStep(spot.ToString(), saved.Position, 2.5f),
+                new MoveToStep(spot.ToString(), saved.Position, saved.Scanned ? 4f : 2.5f),
                 new DismountStep(),
-                new InteractStep(saved.Label.Length > 0 ? saved.Label : spot.ToString(), saved.Position, saved.BaseId),
+                new InteractStep(saved.Label.Length > 0 ? saved.Label : spot.ToString(), saved.Position, saved.BaseId, saved.Scanned ? 3f : 6f),
                 new BuildMenuStep(p.Name),
             },
         };
