@@ -52,8 +52,11 @@ public static class PassiveLearner
 
     private static Dictionary<string, HashSet<uint>>? _typeGives;
 
-    /// <summary>A node "type": its object id, or its name if the id is unknown.</summary>
-    public static string TypeKey(uint baseId, string name) => baseId != 0 ? $"#{baseId}" : name;
+    /// <summary>
+    /// A node "type" is its name ("Island Tree", "Mound of Dirt", ...). Every node on the island has its own
+    /// object id, so ids can't tell us which nodes are alike, but names can.
+    /// </summary>
+    public static string TypeKey(uint baseId, string name) => name.Length > 0 ? name.Trim().ToLowerInvariant() : $"#{baseId}";
     public static string TypeKey(IGameObject o) => TypeKey(o.BaseId, o.Name.TextValue);
 
     /// <summary>Node type -> every item any node of that type has ever given.</summary>
