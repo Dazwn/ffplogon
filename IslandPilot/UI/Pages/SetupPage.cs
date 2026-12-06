@@ -1,4 +1,7 @@
 using System;
+using System.Linq;
+using System.Numerics;
+using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
@@ -49,6 +52,7 @@ internal static class SetupPage
 
         var target = Service.Targets.Target;
         ImGui.TextColored(Theme.TextDim, target != null ? $"Current target: {target.Name} (id {target.BaseId})" : "Current target: none");
+        DrawNearby();
 
         using var table = ImRaii.Table("spots", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.PadOuterX);
         if (!table)
@@ -63,10 +67,13 @@ internal static class SetupPage
             ImGui.TableNextColumn();
             ImGui.TextUnformatted(spot.ToString());
             ImGui.TableNextColumn();
+            var built = !s.OnIsland || s.IsBuilt(spot);
             if (Service.Config.Spots.TryGetValue(spot, out var saved))
                 ImGui.TextColored(Theme.Good, $"{(saved.Label.Length > 0 ? saved.Label : "position")}  ({saved.Position.X:F0}, {saved.Position.Z:F0})");
+            else if (!built)
+                ImGui.TextColored(Theme.TextDim, "not built yet - nothing to record (unlocks as your island rank goes up)");
             else
-                ImGui.TextColored(Theme.TextDim, "not recorded");
+                ImGui.TextColored(Theme.Warn, "built - not recorded yet");
             ImGui.TableNextColumn();
             using (ImRaii.Disabled(!s.OnIsland || Service.Objects.LocalPlayer == null))
                 if (ImGui.SmallButton($"Record##{spot}"))
@@ -78,6 +85,35 @@ internal static class SetupPage
                 Service.Config.Save();
             }
         }
+    }
+
+    /// <summary>Lists clickable objects around the player, so it's easy to find and target a building's sign.</summary>
+    private static void DrawNearby()
+    {
+        var player = Service.Objects.LocalPlayer;
+        if (player == null)
+            return;
+        var near = Service.Objects
+            .Where(o => o.IsTargetable && o.ObjectKind is ObjectKind.EventObj or ObjectKind.EventNpc && o.Name.TextValue.Length > 0)
+            .Select(o => (Obj: o, Dist: Vector3.Distance(o.Position, player.Position)))
+            .Where(x => x.Dist < 15)
+            .OrderBy(x => x.Dist)
+            .Take(8)
+            .ToList();
+        if (near.Count == 0)
+        {
+            ImGui.TextColored(Theme.TextDim, "Nothing clickable within 15 yalms. Walk closer to a building.");
+            return;
+        }
+        ImGui.TextColored(Theme.TextDim, "Nearby clickable objects:");
+        foreach (var (obj, dist) in near)
+        {
+            if (ImGui.SmallButton($"Target##{obj.Address}"))
+                Service.Targets.Target = obj;
+            ImGui.SameLine();
+            ImGui.TextUnformatted($"{obj.Name}  ({dist:F0}y)");
+        }
+        ImGui.Spacing();
     }
 
     private static void Record(IslandSpot spot)

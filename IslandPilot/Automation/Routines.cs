@@ -84,8 +84,44 @@ public static unsafe class Routines
     public static Routine? OpenWorkshop(out string? whyNot)
         => Build(IslandSpot.Workshop, "Open workshop agenda", WorkshopAddon, out whyNot, [], closeAfter: false);
 
+    /// <summary>
+    /// Everything that can be collected right now, skipping facilities you haven't built or recorded.
+    /// Returns null only if nothing at all is possible; <paramref name="skipped"/> lists what was left out and why.
+    /// </summary>
+    public static Routine? CollectEverything(IslandSnapshot snap, out List<string> skipped)
+    {
+        skipped = new();
+        var steps = new List<Step>();
+        foreach (var (spot, make) in new (IslandSpot, System.Func<(Routine?, string?)>)[]
+                 {
+                     (IslandSpot.Granary, () => (CollectGranaries(out var w), w)),
+                     (IslandSpot.Farm, () => (CollectFarm(out var w), w)),
+                     (IslandSpot.Pasture, () => (CollectPasture(out var w), w)),
+                 })
+        {
+            if (!snap.IsBuilt(spot))
+            {
+                skipped.Add($"{spot} (not built yet)");
+                continue;
+            }
+            var (r, why) = make();
+            if (r == null)
+            {
+                skipped.Add($"{spot} ({(Service.Config.Spots.ContainsKey(spot) ? why : "location not recorded")})");
+                continue;
+            }
+            steps.AddRange(r.Steps);
+        }
+        return steps.Count == 0 ? null : new Routine { Name = "Collect everything", Steps = steps };
+    }
+
     private static Routine? Build(IslandSpot spot, string name, string addon, out string? whyNot, List<Step> work, bool closeAfter = true)
     {
+        if (Plugin.Instance?.Snapshot is { OnIsland: true } snap && !snap.IsBuilt(spot))
+        {
+            whyNot = $"You haven't built a {spot.ToString().ToLowerInvariant()} yet.";
+            return null;
+        }
         if (!Service.Config.Spots.TryGetValue(spot, out var saved))
         {
             whyNot = $"Record the {spot} location first (stand next to it, target its sign and press 'Record').";

@@ -32,10 +32,10 @@ public static class RecommendationEngine
             return list;
         }
 
-        var missingSpots = Enum.GetValues<IslandSpot>().Where(p => p != IslandSpot.Cabin && !Service.Config.Spots.ContainsKey(p)).ToList();
+        var missingSpots = Enum.GetValues<IslandSpot>().Where(p => p != IslandSpot.Cabin && s.IsBuilt(p) && !Service.Config.Spots.ContainsKey(p)).ToList();
         if (missingSpots.Count > 0)
             list.Add(new(Priority.Suggested, "Setup", $"Record {missingSpots.Count} building location(s)",
-                $"Missing: {string.Join(", ", missingSpots)}. Needed once so automation knows where to walk."));
+                $"Missing: {string.Join(", ", missingSpots)}. Needed once so automation knows where to walk (Setup page)."));
 
         // Rank
         if (s.XpToNext > 0 && s.Xp >= s.XpToNext)

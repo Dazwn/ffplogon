@@ -21,12 +21,14 @@ public sealed class Plugin : IDalamudPlugin
     private DateTime _nextRefresh;
     private bool _wasOnIsland;
 
+    public static Plugin? Instance { get; private set; }
     public TaskRunner Runner { get; }
     public IslandSnapshot Snapshot { get; private set; } = IslandSnapshot.Empty;
     public List<Recommendation> Recommendations { get; private set; } = new();
 
     public Plugin(IDalamudPluginInterface pluginInterface)
     {
+        Instance = this;
         pluginInterface.Create<Service>();
         Service.Config = pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
 
@@ -55,6 +57,7 @@ public sealed class Plugin : IDalamudPlugin
         Service.Commands.RemoveHandler(ShortCommand);
         Runner.Dispose();
         _windows.RemoveAllWindows();
+        Instance = null;
     }
 
     private void OnCommand(string command, string args)
@@ -66,9 +69,10 @@ public sealed class Plugin : IDalamudPlugin
                 Service.Chat.Print("[Island Pilot] Automation stopped.");
                 break;
             case "collect":
-                if (Routines.CollectGranaries(out var w1) is { } g) Runner.Enqueue(g); else if (w1 != null) Service.Chat.PrintError(w1);
-                if (Routines.CollectFarm(out var w2) is { } f) Runner.Enqueue(f); else if (w2 != null) Service.Chat.PrintError(w2);
-                if (Routines.CollectPasture(out var w3) is { } p) Runner.Enqueue(p); else if (w3 != null) Service.Chat.PrintError(w3);
+                if (Routines.CollectEverything(Snapshot, out var skipped) is { } all)
+                    Runner.Enqueue(all);
+                if (skipped.Count > 0)
+                    Service.Chat.Print($"[Island Pilot] Skipping: {string.Join(", ", skipped)}");
                 break;
             default:
                 _main.Toggle();

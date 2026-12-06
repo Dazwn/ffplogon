@@ -33,19 +33,11 @@ internal static class DashboardPage
 
         // Quick actions
         ImGui.TextColored(Theme.TextDim, "QUICK ACTIONS");
-        PageHelpers.RoutineButton(plugin, "Collect everything", () =>
-        {
-            var parts = new[]
-            {
-                Automation.Routines.CollectGranaries(out var w1),
-                Automation.Routines.CollectFarm(out var w2),
-                Automation.Routines.CollectPasture(out var w3),
-            };
-            var why = w1 ?? w2 ?? w3;
-            if (parts.Any(p => p == null))
-                return (null, why);
-            return (new Automation.Routine { Name = "Collect everything", Steps = parts.SelectMany(p => p!.Steps).ToList() }, null);
-        }, s.OnIsland);
+        var everything = Automation.Routines.CollectEverything(s, out var skipped);
+        PageHelpers.RoutineButton(plugin, "Collect everything",
+            () => (everything, everything == null ? "Nothing to collect from yet: " + string.Join(", ", skipped) : null), s.OnIsland);
+        if (skipped.Count > 0 && everything != null && ImGui.IsItemHovered())
+            ImGui.SetTooltip("Skipping: " + string.Join(", ", skipped));
         ImGui.SameLine();
         if (ImGui.Button("Setup locations"))
             navigate(Page.Setup);

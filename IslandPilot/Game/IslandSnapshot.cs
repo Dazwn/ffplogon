@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.MJI;
 using Lumina.Excel.Sheets;
@@ -32,6 +33,7 @@ public sealed class IslandSnapshot
     public int CabinLevel { get; private init; }
 
     public bool GranaryDataLoaded { get; private init; }
+    public bool GranaryBuilt { get; private init; }
     public List<GranaryInfo> Granaries { get; } = new();
     public bool FarmDataLoaded { get; private init; }
     public int FarmLevel { get; private init; }
@@ -40,6 +42,16 @@ public sealed class IslandSnapshot
     public int PastureLevel { get; private init; }
     public List<AnimalInfo> Animals { get; } = new();
     public List<WorkshopInfo> Workshops { get; } = new();
+
+    /// <summary>Whether the facility for this spot exists on the island yet.</summary>
+    public bool IsBuilt(IslandSpot spot) => spot switch
+    {
+        IslandSpot.Granary => GranaryBuilt,
+        IslandSpot.Farm => FarmLevel > 0,
+        IslandSpot.Pasture => PastureLevel > 0,
+        IslandSpot.Workshop => Workshops.Any(w => w.Built),
+        _ => true,
+    };
 
     public DateTime TakenAt { get; private init; } = DateTime.Now;
 
@@ -65,6 +77,7 @@ public sealed class IslandSnapshot
             Groove = (int)mji->CurrentGroove,
             CabinLevel = island.CabinLevel,
             GranaryDataLoaded = mji->GranariesState != null,
+            GranaryBuilt = island.Granaries[0].BuildingLevel > 0 || island.Granaries[1].BuildingLevel > 0,
             FarmLevel = island.Farm.Level,
             FarmDataLoaded = mji->FarmState != null,
             PastureLevel = island.Pasture.Level,
@@ -75,7 +88,7 @@ public sealed class IslandSnapshot
         for (var i = 0; i < 4; i++)
         {
             var w = island.Workshops[i];
-            snap.Workshops.Add(new WorkshopInfo(i, w.PlaceId != 0 || w.BuildingLevel != 0, w.BuildingLevel, w.UnderConstruction, w.HoursToCompletion));
+            snap.Workshops.Add(new WorkshopInfo(i, w.BuildingLevel > 0 && !w.UnderConstruction, w.BuildingLevel, w.UnderConstruction, w.HoursToCompletion));
         }
 
         // Granaries (2)
