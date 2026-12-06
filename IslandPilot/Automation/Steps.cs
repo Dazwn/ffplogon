@@ -47,6 +47,17 @@ public sealed class Traveller
     private DateTime _idleSince;
     private int _requests;
 
+    // Stuck detection: if we're supposed to be moving but haven't made progress, escalate:
+    // 1) jump, 2) jump again + re-plan the path, 3) step aside to a nearby point, 4) give up (Stuck = true).
+    private Vector3 _samplePos;
+    private DateTime _sampleAt;
+    private int _stuckLevel;
+    private Vector3? _detour;
+    private static readonly Random Rng = new();
+
+    /// <summary>True once every unstuck trick failed; the caller should pick another destination.</summary>
+    public bool Stuck { get; private set; }
+
     /// <summary>Human-readable reason for the current travel state (shown in the status bar).</summary>
     public string State { get; private set; } = "";
     public float Distance { get; private set; }
@@ -57,6 +68,10 @@ public sealed class Traveller
         _failedRequests = 0;
         _requests = 0;
         _idleSince = default;
+        _stuckLevel = 0;
+        _detour = null;
+        _sampleAt = default;
+        Stuck = false;
         State = "";
     }
 
@@ -106,11 +121,31 @@ public sealed class Traveller
         if (Game.PlayerActions.IsMounted)
             _mountRequested = default;
 
+        // Side-step in progress: go there first, then resume the real trip.
+        if (_detour is { } side)
+        {
+            if (Vector3.Distance(player.Position, side) < 1.5 || (DateTime.Now - _sampleAt).TotalSeconds > 6)
+            {
+                _detour = null;
+                VNavmesh.Stop();
+                _lastRequest = default;
+                ResetSample(player.Position);
+            }
+            else if (!VNavmesh.IsBusy && (DateTime.Now - _lastRequest).TotalSeconds > 1)
+            {
+                _lastRequest = DateTime.Now;
+                VNavmesh.MoveTo(side);
+            }
+            State = "stepping around an obstacle";
+            return false;
+        }
+
         if (VNavmesh.IsBusy)
         {
             State = $"moving, {dist:F0}y to go";
             _failedRequests = 0;
             _idleSince = default;
+            CheckProgress(player.Position);
             return false;
         }
         // vnavmesh stopped on its own. If we already asked and we're close, that's as near as we can get.
@@ -134,6 +169,62 @@ public sealed class Traveller
                 State = $"vnavmesh can't find a path ({dist:F0}y away)";
         }
         return false;
+    }
+
+    private void ResetSample(Vector3 pos)
+    {
+        _samplePos = pos;
+        _sampleAt = DateTime.Now;
+    }
+
+    private void CheckProgress(Vector3 pos)
+    {
+        if (_sampleAt == default)
+        {
+            ResetSample(pos);
+            return;
+        }
+        if (Vector3.Distance(pos, _samplePos) > 1.5f)
+        {
+            if (_stuckLevel > 0)
+                _stuckLevel--; // moving again
+            ResetSample(pos);
+            return;
+        }
+        if ((DateTime.Now - _sampleAt).TotalSeconds < 2.0 || Game.PlayerActions.IsBusy)
+            return;
+
+        // No real progress for 2 seconds while "moving": we're stuck.
+        _stuckLevel++;
+        Service.Log.Info($"Stuck at {pos} (level {_stuckLevel})");
+        switch (_stuckLevel)
+        {
+            case 1:
+                State = "stuck - jumping";
+                Game.PlayerActions.Jump();
+                break;
+            case 2:
+                State = "stuck - jumping and re-planning";
+                Game.PlayerActions.Jump();
+                VNavmesh.Stop();
+                _lastRequest = default;
+                break;
+            case 3:
+            case 4:
+                var angle = Rng.NextDouble() * Math.PI * 2;
+                var d = 4 + Rng.NextDouble() * 4;
+                var target = new Vector3(pos.X + (float)(Math.Cos(angle) * d), pos.Y, pos.Z + (float)(Math.Sin(angle) * d));
+                _detour = VNavmesh.GroundAt(target.X, target.Z) ?? target;
+                VNavmesh.Stop();
+                _lastRequest = default;
+                break;
+            default:
+                State = "stuck - giving up on this spot";
+                VNavmesh.Stop();
+                Stuck = true;
+                break;
+        }
+        ResetSample(pos);
     }
 }
 
@@ -168,7 +259,9 @@ public sealed class MoveToStep(string where, Vector3 destination, float range = 
         if (!VNavmesh.IsInstalled)
             Service.Chat.PrintError("[Island Pilot] vnavmesh is not installed; can't walk anywhere.");
     }
-    public override StepResult Tick() => !VNavmesh.IsInstalled ? StepResult.Failed : _travel.Tick(destination, range, range + 4) ? StepResult.Done : StepResult.Running;
+    public override StepResult Tick()
+        => !VNavmesh.IsInstalled || _travel.Stuck ? StepResult.Failed
+            : _travel.Tick(destination, range, range + 4) ? StepResult.Done : StepResult.Running;
     public override void OnAbort() => VNavmesh.Stop();
 }
 

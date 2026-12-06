@@ -35,6 +35,8 @@ public sealed unsafe class GatherLoop : Step
     private IGameObject? _node;
     private bool _exploring; // walking somewhere because no suitable node is visible
     private bool _toKnownSpot; // ...namely to a remembered spot of a matching node type
+    private int _exploreLegs;
+    private const int MaxExploreLegs = 25;
     private DateTime _stateStarted;
     private readonly Traveller _travel = new();
     private DateTime _lastClick;
@@ -59,6 +61,7 @@ public sealed unsafe class GatherLoop : Step
         if (player == null || mji == null || !mji->IsPlayerInSanctuary)
             return StepResult.Failed;
 
+        Explorer.MarkSeen(player.Position);
         switch (_state)
         {
             case State.Pick: return Pick(player);
@@ -150,19 +153,21 @@ public sealed unsafe class GatherLoop : Step
             _destination = learned;
             Detail = _baseDetail = $"{name}: heading to a known {name} spot";
         }
-        else if (IslandItems.Gatherable(_target.ItemId) is { } g && AreaPlausible(g, player.Position))
+        else if (_exploreLegs < MaxExploreLegs && Explorer.NextFrontier(player.Position) is { } frontier)
         {
+            // Nothing useful in view and no remembered spot: explore toward unseen ground,
+            // to the edge of what we can currently see.
             _exploring = true;
             _toKnownSpot = false;
-            var c = g.WorldCenter;
-            _destination = VNavmesh.GroundAt(c.X, c.Y) ?? new Vector3(c.X, player.Position.Y, c.Y);
-            Detail = _baseDetail = $"{name}: exploring its gathering area";
+            _exploreLegs++;
+            _destination = frontier;
+            Detail = _baseDetail = $"{name}: exploring new ground ({_exploreLegs}/{MaxExploreLegs})";
         }
         else
         {
-            // Nothing visible, nothing learned, and the area estimate is unusable.
-            Service.Chat.PrintError($"[Island Pilot] I don't know where to find {name} yet and see no untried nodes nearby. " +
-                                    "Gather one by hand (I learn from that) or walk to where it grows, then press Start again.");
+            Service.Chat.PrintError(_exploreLegs >= MaxExploreLegs
+                ? $"[Island Pilot] Explored for a while but found nothing that gives {name}. Gather one by hand where it grows (I learn from that), then press Start again."
+                : $"[Island Pilot] I've explored everything reachable and found nothing that gives {name}.");
             _stalls[_target.ItemId] = 99;
             Go(State.Pick);
             return StepResult.Running;
@@ -245,24 +250,38 @@ public sealed unsafe class GatherLoop : Step
             if (new Vector2(player.Position.X - _destination.X, player.Position.Z - _destination.Z).Length() < 6 || Elapsed > 60)
             {
                 VNavmesh.Stop();
-                _stalls[_target.ItemId] = _stalls.GetValueOrDefault(_target.ItemId) + 1;
-                Service.Log.Info($"No node found for {_target.ItemId} at {_destination} (attempt {_stalls[_target.ItemId]})");
-                Go(State.Cooldown);
+                if (_toKnownSpot)
+                    _recentlyUsed[LearnedNode.Key(_destination)] = DateTime.Now; // not respawned yet; try other spots
+                else if (Elapsed > 60)
+                    Explorer.MarkFailed(_destination);
+                Go(State.Pick);
+                return StepResult.Running;
             }
         }
-        else if (dist <= InteractRange + (_node?.HitboxRadius ?? 0))
+        if (_travel.Stuck)
+        {
+            // Every unstuck trick failed: forget this destination for a while and pick another.
+            Service.Log.Warning($"Giving up on {_destination}: stuck");
+            if (_node != null)
+                _recentlyUsed[LearnedNode.Key(_node.Position)] = DateTime.Now;
+            _recentlyUsed[LearnedNode.Key(_destination)] = DateTime.Now;
+            Explorer.MarkFailed(_destination);
+            Go(State.Pick);
+            return StepResult.Running;
+        }
+        if (!_exploring && dist <= InteractRange + (_node?.HitboxRadius ?? 0))
         {
             VNavmesh.Stop();
             _interactAttempts = 0;
             Go(State.EnsureMode);
             return StepResult.Running;
         }
-        else if (_node is { IsTargetable: false })
+        else if (!_exploring && _node is { IsTargetable: false })
         {
             Go(State.Pick); // someone (or respawn timing) took it
             return StepResult.Running;
         }
-        else if (Elapsed > 60)
+        else if (!_exploring && Elapsed > 60)
         {
             VNavmesh.Stop();
             Go(State.Pick);
@@ -383,7 +402,10 @@ public sealed unsafe class GatherLoop : Step
             {
                 PassiveLearner.Record(_node, gains);
                 if (_target != null && gains.Any(g => g.Id == _target.ItemId))
+                {
                     _stalls.Remove(_target.ItemId);
+                    _exploreLegs = 0;
+                }
             }
             else
             {

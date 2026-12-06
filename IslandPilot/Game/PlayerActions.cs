@@ -9,6 +9,7 @@ public static unsafe class PlayerActions
 {
     private const uint MountRoulette = 9; // GeneralAction: Mount Roulette
     private const uint Dismount = 23;     // GeneralAction: Dismount
+    private const uint JumpAction = 2;    // GeneralAction: Jump (same as Visland)
 
     private static DateTime _mountBlockedUntil;
 
@@ -48,6 +49,8 @@ public static unsafe class PlayerActions
 
     /// <summary>After a failed attempt, walk for a while instead of retrying every frame.</summary>
     public static void BlockMount(int seconds = 60) => _mountBlockedUntil = DateTime.Now.AddSeconds(seconds);
+
+    public static bool Jump() => ActionManager.Instance()->UseAction(ActionType.GeneralAction, JumpAction);
 
     public static bool TryDismount()
         => IsMounted && ActionManager.Instance()->UseAction(ActionType.GeneralAction, Dismount);

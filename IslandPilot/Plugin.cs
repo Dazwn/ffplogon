@@ -116,7 +116,10 @@ public sealed class Plugin : IDalamudPlugin
         if (Snapshot.OnIsland && !_wasOnIsland && Service.Config.OpenOnIslandEnter)
             _main.IsOpen = true;
         if (!Snapshot.OnIsland && _wasOnIsland)
+        {
             Runner.Stop();
+            Explorer.Reset();
+        }
         _wasOnIsland = Snapshot.OnIsland;
     }
 }
