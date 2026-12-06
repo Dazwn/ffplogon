@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
@@ -272,25 +273,51 @@ public sealed class MoveToStep(string where, Vector3 destination, float range = 
 public sealed unsafe class InteractStep(string what, Vector3 near, uint baseId, float maxDistance = 6f) : Step
 {
     private DateTime _lastAttempt;
+    private int _attempts;
+
+    /// <summary>Windows that were already open before we interacted (HUD, overlays of other plugins...).</summary>
+    public static HashSet<string> Baseline { get; private set; } = new();
+
     public override string Description => $"Interact with {what}";
+    public override float Timeout => 12f;
+
+    public override void OnStart()
+    {
+        Baseline = GameUi.VisibleAddons().ToHashSet();
+        _attempts = 0;
+        _lastAttempt = default;
+    }
 
     public override StepResult Tick()
     {
-        if (Service.Condition[ConditionFlag.OccupiedInEvent] || Service.Condition[ConditionFlag.OccupiedInQuestEvent]
-            || Menus.AnyOpen() || GameUi.VisibleAddons().Exists(n => n.StartsWith("MJI") && n != "MJIHud"))
-            return StepResult.Done; // interaction started (a menu or island window is open)
-        if ((DateTime.Now - _lastAttempt).TotalSeconds < 1.5)
+        // Only count it as "talking" after we actually clicked and something NEW opened.
+        if (_attempts > 0 && (Service.Condition[ConditionFlag.OccupiedInEvent] || Service.Condition[ConditionFlag.OccupiedInQuestEvent]
+                              || Menus.AnyOpen() || GameUi.VisibleAddons().Exists(n => !Baseline.Contains(n))))
+            return StepResult.Done;
+        if ((DateTime.Now - _lastAttempt).TotalSeconds < 2)
             return StepResult.Running;
+        if (_attempts >= 4)
+        {
+            Service.Chat.PrintError($"[Island Pilot] Talking to {what} didn't open anything. Is the recorded target the right sign? (Setup page → Record again while targeting it.)");
+            return StepResult.Failed;
+        }
         _lastAttempt = DateTime.Now;
 
         var obj = FindTarget();
         if (obj == null)
         {
-            Service.Log.Warning($"No interactable object found for {what} near {near}");
+            Service.Chat.PrintError($"[Island Pilot] Can't find {what} near the recorded spot. Record it again on the Setup page.");
             return StepResult.Failed;
         }
         Service.Targets.Target = obj;
-        TargetSystem.Instance()->OpenObjectInteraction((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address);
+        var go = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address;
+        // Alternate between the two ways the game starts an interaction; some objects only react to one.
+        if (_attempts % 2 == 0)
+            TargetSystem.Instance()->OpenObjectInteraction(go);
+        else
+            TargetSystem.Instance()->InteractWithObject(go, true);
+        _attempts++;
+        Service.Log.Info($"Interact attempt {_attempts} with {obj.Name} [{obj.BaseId}] at {Vector3.Distance(obj.Position, Service.Objects.LocalPlayer?.Position ?? obj.Position):F1}y");
         return StepResult.Running;
     }
 

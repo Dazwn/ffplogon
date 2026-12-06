@@ -61,11 +61,12 @@ public sealed class BuildMenuStep(string projectName) : Step
         if (!_reported && (DateTime.Now - _started).TotalSeconds > 4)
         {
             _reported = true;
-            var open = GameUi.VisibleAddons();
+            var open = GameUi.VisibleAddons().FindAll(n => !InteractStep.Baseline.Contains(n));
             var detail = string.Join("; ", open.ConvertAll(n => { var t = GameUi.Texts(n); return t.Count > 0 ? $"{n} [{string.Join(" | ", t.GetRange(0, Math.Min(6, t.Count)))}]" : n; }));
             Service.Log.Warning($"Build: no known menu. Open windows: {detail}");
-            Service.Chat.PrintError($"[Island Pilot] I don't recognise the window that opened. Open windows: {string.Join(", ", open)}. " +
-                                    "Please send this message to the developer (/xllog has the details).");
+            Service.Chat.PrintError(open.Count == 0
+                ? "[Island Pilot] No menu opened after talking to the building."
+                : $"[Island Pilot] I don't recognise the window that opened: {string.Join(", ", open)}. Please send this message to the developer.");
         }
         return StepResult.Running;
     }
