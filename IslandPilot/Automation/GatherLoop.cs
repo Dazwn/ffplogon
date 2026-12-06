@@ -129,7 +129,7 @@ public sealed unsafe class GatherLoop : Step
             _destination = learned;
             Detail = _baseDetail = $"{name}: heading to a known spot";
         }
-        else if (IslandItems.Gatherable(_target.ItemId) is { } g)
+        else if (IslandItems.Gatherable(_target.ItemId) is { } g && AreaPlausible(g, player.Position))
         {
             _exploring = true;
             var c = g.WorldCenter;
@@ -138,7 +138,11 @@ public sealed unsafe class GatherLoop : Step
         }
         else
         {
-            _stalls[_target.ItemId] = 99; // not an island gatherable
+            // Nothing visible, nothing learned, and the area estimate is unusable.
+            Service.Chat.PrintError($"[Island Pilot] I don't know where to find {name} yet and see no untried nodes nearby. " +
+                                    "Walk to where it grows (or gather one by hand) and press Start again.");
+            _stalls[_target.ItemId] = 99;
+            Go(State.Pick);
             return StepResult.Running;
         }
         Go(State.Travel);
@@ -149,7 +153,7 @@ public sealed unsafe class GatherLoop : Step
     private IGameObject? FindNode(uint itemId, Vector3 from)
     {
         var area = IslandItems.Gatherable(itemId);
-        var nodes = Service.Objects.Where(o => o.ObjectKind == ObjectKind.GatheringPoint && o.IsTargetable && !RecentlyUsed(o.Position)).ToList();
+        var nodes = Service.Objects.Where(o => IslandItems.IsGatherNode(o) && o.IsTargetable && !RecentlyUsed(o.Position)).ToList();
 
         // 1) nodes we know give this item (best yield first, then nearest)
         var known = nodes
@@ -164,7 +168,7 @@ public sealed unsafe class GatherLoop : Step
         var unknown = nodes.Where(o => !Service.Config.LearnedNodes.ContainsKey(LearnedNode.Key(o.Position))).ToList();
 
         // 2) unknown nodes inside the gathering-log area
-        if (area != null)
+        if (area != null && AreaPlausible(area, from))
         {
             var centre = area.WorldCenter;
             var radius = area.WorldRadius + 10;
@@ -176,12 +180,18 @@ public sealed unsafe class GatherLoop : Step
                 return inArea;
         }
 
-        // 3) any nearby node we haven't tried yet: gather it to learn what it gives.
+        // 3) any node we haven't tried yet: gather it to learn what it gives.
         return unknown
-            .Where(o => Vector3.Distance(o.Position, from) < 100)
             .OrderBy(o => Vector3.Distance(o.Position, from))
             .FirstOrDefault();
     }
+
+    /// <summary>
+    /// The map->world conversion for gathering-log areas isn't verified yet. Only trust it when the
+    /// result lands within a sane distance of the player (the island is a few hundred yalms across).
+    /// </summary>
+    private static bool AreaPlausible(GatherableItem area, Vector3 from)
+        => Vector2.Distance(area.WorldCenter, new Vector2(from.X, from.Z)) < 450;
 
     private Vector3? LearnedPositionFor(uint itemId, Vector3 from)
         => Service.Config.LearnedNodes.Values

@@ -169,8 +169,15 @@ internal static class GatheringPage
         if (Service.Data.GetExcelSheet<Lumina.Excel.Sheets.Map>().TryGetRow(Service.ClientState.MapId, out var map))
             sb.AppendLine($"Map: size {map.SizeFactor} offset {map.OffsetX},{map.OffsetY}");
 
-        var nodes = Service.Objects.Where(o => o.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.GatheringPoint).ToList();
-        sb.AppendLine($"Gathering points visible: {nodes.Count} (targetable {nodes.Count(n => n.IsTargetable)})");
+        var nodes = Service.Objects.Where(IslandItems.IsGatherNode).ToList();
+        sb.AppendLine($"Gathering nodes visible: {nodes.Count} (targetable {nodes.Count(n => n.IsTargetable)})  known node names: {IslandItems.NodeNames.Count}");
+        if (player != null)
+        {
+            // Also list the closest objects of any kind, in case nodes are a type we don't recognise yet.
+            sb.AppendLine("Closest objects:");
+            foreach (var o in Service.Objects.Where(o => o.Address != player.Address).OrderBy(o => Vector3.Distance(o.Position, player.Position)).Take(6))
+                sb.AppendLine($"  {o.Name} kind={o.ObjectKind} base={o.BaseId} {Vector3.Distance(o.Position, player.Position):F0}y targetable={o.IsTargetable}");
+        }
         if (player != null)
             foreach (var n in nodes.OrderBy(n => Vector3.Distance(n.Position, player.Position)).Take(5))
             {

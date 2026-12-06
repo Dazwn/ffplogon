@@ -40,6 +40,19 @@ public static class IslandItems
         return list.OrderBy(g => g.Name).ToList();
     }
 
+    private static HashSet<string>? _nodeNames;
+
+    /// <summary>Names of island gathering nodes ("Island Tree", ...) in the client's language, from the game data.</summary>
+    public static HashSet<string> NodeNames => _nodeNames ??= Service.Data.GetExcelSheet<MJIGatheringObject>()
+        .Select(r => r.Name.ValueNullable?.Singular.ToString() ?? "")
+        .Where(n => n.Length > 0)
+        .ToHashSet(System.StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Is this object an island gathering node? (They're event objects, not regular gathering points.)</summary>
+    public static bool IsGatherNode(Dalamud.Game.ClientState.Objects.Types.IGameObject o)
+        => o.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.GatheringPoint
+           || o.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && NodeNames.Contains(o.Name.TextValue);
+
     public static unsafe int Count(uint itemId) => itemId == 0 ? 0 : InventoryManager.Instance()->GetInventoryItemCount(itemId);
 
     public static string ItemName(uint itemId)
