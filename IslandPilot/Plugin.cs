@@ -85,6 +85,8 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             Snapshot = IslandSnapshot.Capture();
+            if (Snapshot.OnIsland)
+                Granaries.RefreshCatalog();
             Recommendations = RecommendationEngine.Build(Snapshot);
         }
         catch (Exception e)

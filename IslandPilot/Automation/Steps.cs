@@ -25,6 +25,16 @@ public sealed class WaitStep(string description, Func<bool> condition, float tim
     public override StepResult Tick() => condition() ? StepResult.Done : StepResult.Running;
 }
 
+/// <summary>Do nothing for a while (lets the server answer before the next action).</summary>
+public sealed class DelayStep(float seconds) : Step
+{
+    private DateTime _until;
+    public override string Description => "Wait a moment";
+    public override float Timeout => seconds + 5;
+    public override void OnStart() => _until = DateTime.Now.AddSeconds(seconds);
+    public override StepResult Tick() => DateTime.Now >= _until ? StepResult.Done : StepResult.Running;
+}
+
 /// <summary>Walk (via vnavmesh) until we are within <paramref name="range"/> yalms of the destination.</summary>
 public sealed class MoveToStep(string where, Vector3 destination, float range = 3f) : Step
 {

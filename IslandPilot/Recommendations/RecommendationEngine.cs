@@ -48,15 +48,22 @@ public static class RecommendationEngine
                 "Open a granary once this session so the game sends us its state."));
         foreach (var g in s.Granaries.Where(g => g.Built))
         {
-            if (g.ItemsWaiting > 0)
+            var pref = Service.Config.GranaryPreferredExpedition[g.Index];
+            if (g.Collect == CollectResult.EverythingCapped)
+                list.Add(new(Priority.Suggested, "Granary", $"Granary {g.Index + 1}: pouch full",
+                    "Everything waiting would go over the 999 cap. Use or sell some materials first."));
+            else if (g.Collect != CollectResult.NothingToCollect)
                 list.Add(new(Priority.Urgent, "Granary", $"Collect granary {g.Index + 1} ({g.ItemsWaiting} items)",
-                    $"Expedition: {g.ExpeditionName}.", () => (Routines.CollectGranaries(out var w), w)));
+                    g.Collect == CollectResult.CanCollectWithOvercap ? "Some of it would go over the cap." : $"Expedition: {g.ExpeditionName}.",
+                    () => (Routines.CollectGranaries(out var w), w)));
             if (g.ExpeditionId == 0 || g.DaysLeft == 0)
                 list.Add(new(Priority.Urgent, "Granary", $"Granary {g.Index + 1} is idle",
-                    "Send it on an expedition - it's free resources every day."));
-            else if (g.DaysLeft <= 1)
+                    pref != 0 ? "Island Pilot will send it to your preferred destination." : "Pick a destination on the Granaries page.",
+                    pref != 0 ? () => (Routines.CollectGranaries(out var w), w) : null));
+            else if (g.DaysLeft <= Service.Config.GranaryExtendBelowDays)
                 list.Add(new(Priority.Suggested, "Granary", $"Granary {g.Index + 1} ends soon",
-                    $"{g.DaysLeft} day(s) left on {g.ExpeditionName}. Extend it to keep it busy."));
+                    $"{g.DaysLeft} day(s) left on {g.ExpeditionName}. Extend it to keep it busy.",
+                    () => (Routines.CollectGranaries(out var w), w)));
         }
 
         // Farm

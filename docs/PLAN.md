@@ -116,10 +116,12 @@ Each phase ends with something you can test. Report back after each one.
 - Each one is walk (vnavmesh) → interact with the recorded sign → wait for window → collect → close.
 - **Things that may need fixing after your test:** whether interacting with the sign opens the window directly or shows a menu first; the exact window names; distances.
 
-### Phase 2: Granary expeditions & overcap safety
-- Pick preferred destination per granary (UI list of unlocked expeditions).
-- Auto re-send / extend expeditions (7 days) when idle or almost done, after checking you have the cowries.
-- Read the island pouch so "collect" never wastes materials that would go past the cap.
+### Phase 2: Granary expeditions & overcap safety 🧪 (code written, needs your testing)
+- Island Pilot learns your unlocked destinations the first time you open a granary window.
+- Pick a preferred destination per granary on the Granaries page, or keep the current one.
+- "Walk there, collect & re-send": collects, then starts/extends expeditions (default 7 days, extend at ≤1 day left), only if you have the cowries (50/day).
+- Overcap protection: granary loot that would push a material past 999 is not collected (switchable in Settings). The page shows POUCH FULL / SOME OVERCAP.
+- **Test checklist:** open a granary once by hand → the destination dropdown fills. Set a preferred destination → the Dashboard "Do it" button collects and re-sends. Check in the game window that the destination and days are right.
 
 ### Phase 3: Workshop (the big one; most cowries)
 - Read the **supply & demand** and **popularity** data the game already has.

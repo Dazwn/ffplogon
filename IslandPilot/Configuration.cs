@@ -41,7 +41,14 @@ public sealed class Configuration : IPluginConfiguration
     public bool AvoidOvercap { get; set; } = true;
     /// <summary>Default number of days when (re)sending a granary expedition.</summary>
     public int GranaryDays { get; set; } = 7;
+    /// <summary>Preferred destination per granary (MJIStockyardManagementArea id); 0 = keep whatever it's doing.</summary>
     public byte[] GranaryPreferredExpedition { get; set; } = [0, 0];
+    /// <summary>Automatically re-send / extend expeditions when visiting the granary.</summary>
+    public bool GranaryAutoResend { get; set; } = true;
+    /// <summary>Extend when this many days (or fewer) are left.</summary>
+    public int GranaryExtendBelowDays { get; set; } = 1;
+    /// <summary>Unlocked expeditions seen in the granary window: id -> name.</summary>
+    public Dictionary<byte, string> KnownExpeditions { get; set; } = new();
 
     public Dictionary<IslandSpot, SavedSpot> Spots { get; set; } = new();
 

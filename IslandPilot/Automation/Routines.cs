@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.MJI;
+using IslandPilot.Game;
 
 namespace IslandPilot.Automation;
 
@@ -17,19 +19,38 @@ public static unsafe class Routines
     public const string WorkshopAddon = "MJICraftSchedule";
 
     /// <summary>Returns null (and the reason) if the spot hasn't been recorded yet.</summary>
+    /// <summary>Collect from both granaries and (if enabled) re-send / extend their expeditions.</summary>
     public static Routine? CollectGranaries(out string? whyNot)
-        => Build(IslandSpot.Granary, "Collect granaries", GranaryAddon, out whyNot,
+        => Build(IslandSpot.Granary, "Manage granaries", GranaryAddon, out whyNot,
         [
             new ActionStep("Collect granary 1 & 2", () =>
             {
-                var mji = MJIManager.Instance();
-                if (mji == null || mji->GranariesState == null)
+                var s = Granaries.State();
+                if (s == null)
                     return false;
                 for (byte i = 0; i < MJIGranariesState.MaxGranaries; i++)
-                    if (HasGranaryLoot(mji->GranariesState, i))
-                        mji->GranariesState->CollectResources(i);
+                    if (Granaries.ShouldCollect(i))
+                        s->CollectResources(i);
                 return true;
             }),
+            new DelayStep(1.0f),
+            new ActionStep("Re-send expeditions", () =>
+            {
+                Granaries.RefreshCatalog();
+                if (!Service.Config.GranaryAutoResend)
+                    return true;
+                var cowries = InventoryManager.Instance()->GetInventoryItemCount(IslandSnapshot.SeafarersCowrieItemId);
+                for (byte i = 0; i < MJIGranariesState.MaxGranaries; i++)
+                {
+                    if (Granaries.Plan(i, cowries) is not { } plan)
+                        continue;
+                    if (!Granaries.Commit(i, plan.Expedition, plan.Days))
+                        return false;
+                    cowries -= plan.Days * Granaries.CowriesPerDay; // upper bound; good enough to avoid overspending
+                }
+                return true;
+            }),
+            new DelayStep(1.0f),
         ]);
 
     public static Routine? CollectFarm(out string? whyNot)
@@ -63,17 +84,6 @@ public static unsafe class Routines
     public static Routine? OpenWorkshop(out string? whyNot)
         => Build(IslandSpot.Workshop, "Open workshop agenda", WorkshopAddon, out whyNot, [], closeAfter: false);
 
-    private static bool HasGranaryLoot(MJIGranariesState* s, int i)
-    {
-        ref var g = ref s->Granary[i];
-        if (g.RareResourceCount > 0)
-            return true;
-        foreach (var c in g.NormalResourceCounts)
-            if (c > 0)
-                return true;
-        return false;
-    }
-
     private static Routine? Build(IslandSpot spot, string name, string addon, out string? whyNot, List<Step> work, bool closeAfter = true)
     {
         if (!Service.Config.Spots.TryGetValue(spot, out var saved))
@@ -91,7 +101,7 @@ public static unsafe class Routines
         steps.AddRange(work);
         if (closeAfter)
         {
-            steps.Add(new WaitStep("Let the game process", () => true));
+            steps.Add(new DelayStep(0.8f));
             steps.Add(new CloseAddonStep(addon));
         }
         return new Routine { Name = name, Steps = steps };

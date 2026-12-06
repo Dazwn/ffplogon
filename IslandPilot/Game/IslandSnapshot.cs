@@ -6,7 +6,7 @@ using Lumina.Excel.Sheets;
 
 namespace IslandPilot.Game;
 
-public sealed record GranaryInfo(int Index, bool Built, byte Level, byte ExpeditionId, string ExpeditionName, int DaysLeft, int ItemsWaiting, DateTime? FinishTime);
+public sealed record GranaryInfo(int Index, bool Built, byte Level, byte ExpeditionId, string ExpeditionName, int DaysLeft, int ItemsWaiting, DateTime? FinishTime, CollectResult Collect);
 public sealed record FarmSlotInfo(int Index, bool Planted, string SeedName, byte Growth, byte Water, byte Yield, bool UnderCare);
 public sealed record AnimalInfo(int Slot, string Name, byte Food, byte Mood, bool LeavingsReady, bool UnderCare);
 public sealed record WorkshopInfo(int Index, bool Built, byte Level, bool UnderConstruction, byte HoursLeft);
@@ -93,7 +93,7 @@ public sealed class IslandSnapshot
                     ? area.Area.ValueNullable?.Text.ToString() ?? $"Expedition {gs.ActiveExpeditionId}"
                     : "Idle";
                 DateTime? finish = gs.FinishTime > 0 ? DateTimeOffset.FromUnixTimeSeconds(gs.FinishTime).LocalDateTime : null;
-                snap.Granaries.Add(new GranaryInfo(i, g.BuildingLevel > 0, g.BuildingLevel, gs.ActiveExpeditionId, name, gs.RemainingDays, waiting, finish));
+                snap.Granaries.Add(new GranaryInfo(i, g.BuildingLevel > 0, g.BuildingLevel, gs.ActiveExpeditionId, name, gs.RemainingDays, waiting, finish, Game.Granaries.CollectState(i)));
             }
         }
 
