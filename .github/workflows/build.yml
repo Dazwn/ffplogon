@@ -1,0 +1,65 @@
+name: Build & publish plugin
+
+# Every push builds the plugin (so mistakes are caught early).
+# Pushes to main also publish a GitHub Release containing:
+#   latest.zip  - the plugin itself
+#   repo.json   - the "custom plugin repository" file Dalamud's installer reads
+# Your Dalamud custom repo URL is then always:
+#   https://github.com/<owner>/<repo>/releases/latest/download/repo.json
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      DALAMUD_HOME: ${{ github.workspace }}/.dalamud
+      VERSION: 0.1.${{ github.run_number }}.0
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Download Dalamud dev libraries
+        run: |
+          mkdir -p "$DALAMUD_HOME"
+          curl -sfL https://goatcorp.github.io/dalamud-distrib/latest.zip -o dalamud.zip
+          unzip -q dalamud.zip -d "$DALAMUD_HOME"
+
+      - name: Build
+        run: dotnet build IslandPilot/IslandPilot.csproj -c Release -p:Version=$VERSION
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: IslandPilot-${{ env.VERSION }}
+          path: IslandPilot/bin/Release/IslandPilot/latest.zip
+
+      - name: Generate repo.json
+        if: github.ref == 'refs/heads/main'
+        run: |
+          TAG="v$VERSION"
+          BASE="https://github.com/${{ github.repository }}/releases/download/$TAG/latest.zip"
+          jq --arg dl "$BASE" --arg repo "https://github.com/${{ github.repository }}" --argjson now "$(date +%s)" \
+            '[ . + { DownloadLinkInstall: $dl, DownloadLinkUpdate: $dl, DownloadLinkTesting: $dl, RepoUrl: $repo, LastUpdate: $now, IsHide: false, IsTestingExclusive: false, DownloadCount: 0 } ]' \
+            IslandPilot/bin/Release/IslandPilot/IslandPilot.json > repo.json
+          cat repo.json
+
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" \
+            IslandPilot/bin/Release/IslandPilot/latest.zip repo.json \
+            --title "Island Pilot $VERSION" \
+            --notes "Automatic build of ${{ github.sha }}" \
+            --latest

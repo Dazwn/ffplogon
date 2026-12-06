@@ -1,0 +1,52 @@
+using System;
+using System.Numerics;
+using Dalamud.Plugin.Ipc;
+
+namespace IslandPilot.Integrations;
+
+/// <summary>
+/// Talks to the vnavmesh plugin over Dalamud IPC. vnavmesh does the actual pathfinding and walking;
+/// we only tell it "go there" and ask "are you done yet?".
+/// </summary>
+public static class VNavmesh
+{
+    private static ICallGateSubscriber<bool>? _isReady;
+    private static ICallGateSubscriber<float>? _buildProgress;
+    private static ICallGateSubscriber<Vector3, bool, bool>? _pathfindAndMoveTo;
+    private static ICallGateSubscriber<bool>? _pathfindInProgress;
+    private static ICallGateSubscriber<bool>? _pathIsRunning;
+    private static ICallGateSubscriber<object>? _stop;
+
+    public static void Init()
+    {
+        var pi = Service.PluginInterface;
+        _isReady = pi.GetIpcSubscriber<bool>("vnavmesh.Nav.IsReady");
+        _buildProgress = pi.GetIpcSubscriber<float>("vnavmesh.Nav.BuildProgress");
+        _pathfindAndMoveTo = pi.GetIpcSubscriber<Vector3, bool, bool>("vnavmesh.SimpleMove.PathfindAndMoveTo");
+        _pathfindInProgress = pi.GetIpcSubscriber<bool>("vnavmesh.SimpleMove.PathfindInProgress");
+        _pathIsRunning = pi.GetIpcSubscriber<bool>("vnavmesh.Path.IsRunning");
+        _stop = pi.GetIpcSubscriber<object>("vnavmesh.Path.Stop");
+    }
+
+    public static bool IsInstalled => Dependencies.IsLoaded("vnavmesh");
+
+    public static bool IsReady => Try(() => _isReady!.InvokeFunc(), false);
+    public static float BuildProgress => Try(() => _buildProgress!.InvokeFunc(), 0f);
+    public static bool IsBusy => Try(() => _pathfindInProgress!.InvokeFunc() || _pathIsRunning!.InvokeFunc(), false);
+
+    public static bool MoveTo(Vector3 destination) => Try(() => _pathfindAndMoveTo!.InvokeFunc(destination, false), false);
+
+    public static void Stop() => Try(() => { _stop!.InvokeAction(); return true; }, false);
+
+    private static T Try<T>(Func<T> f, T fallback)
+    {
+        if (!IsInstalled)
+            return fallback;
+        try { return f(); }
+        catch (Exception e)
+        {
+            Service.Log.Verbose($"vnavmesh IPC failed: {e.Message}");
+            return fallback;
+        }
+    }
+}

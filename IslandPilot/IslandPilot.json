@@ -1,0 +1,8 @@
+{
+  "Author": "dazwn",
+  "Name": "Island Pilot",
+  "Punchline": "Your Island Sanctuary at a glance, with one-click automation.",
+  "Description": "Dashboard, recommendations and automation for Island Sanctuary. Requires vnavmesh for movement.",
+  "ApplicableVersion": "any",
+  "Tags": ["island", "sanctuary", "automation", "utility"]
+}

@@ -1,0 +1,102 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using IslandPilot.Automation;
+using IslandPilot.Game;
+using IslandPilot.Integrations;
+
+namespace IslandPilot.Recommendations;
+
+public enum Priority { Urgent = 0, Suggested = 1, Info = 2 }
+
+public sealed record Recommendation(Priority Priority, string Category, string Title, string Detail, Func<(Routine? Routine, string? WhyNot)>? Action = null);
+
+/// <summary>
+/// Looks at the current snapshot and produces a sorted to-do list for the dashboard.
+/// Pure rules, no game calls: easy to read, easy to extend.
+/// </summary>
+public static class RecommendationEngine
+{
+    public static List<Recommendation> Build(IslandSnapshot s)
+    {
+        var list = new List<Recommendation>();
+
+        if (!VNavmesh.IsInstalled)
+            list.Add(new(Priority.Urgent, "Setup", "Install vnavmesh",
+                "Automation needs vnavmesh to walk around. Open the 'Setup' page for instructions."));
+
+        if (!s.OnIsland)
+        {
+            list.Add(new(Priority.Info, "Island", "You are not on your island",
+                "Travel to Moraby Drydocks and talk to the Islekeep's Ferryman to go to your Island Sanctuary."));
+            return list;
+        }
+
+        var missingSpots = Enum.GetValues<IslandSpot>().Where(p => p != IslandSpot.Cabin && !Service.Config.Spots.ContainsKey(p)).ToList();
+        if (missingSpots.Count > 0)
+            list.Add(new(Priority.Suggested, "Setup", $"Record {missingSpots.Count} building location(s)",
+                $"Missing: {string.Join(", ", missingSpots)}. Needed once so automation knows where to walk."));
+
+        // Rank
+        if (s.XpToNext > 0 && s.Xp >= s.XpToNext)
+            list.Add(new(Priority.Urgent, "Rank", "Rank up available!",
+                "Talk to the Tactful Taskmaster near the cabin to rank up and unlock new things."));
+
+        // Granaries
+        if (!s.GranaryDataLoaded)
+            list.Add(new(Priority.Info, "Granary", "Granary data not loaded",
+                "Open a granary once this session so the game sends us its state."));
+        foreach (var g in s.Granaries.Where(g => g.Built))
+        {
+            if (g.ItemsWaiting > 0)
+                list.Add(new(Priority.Urgent, "Granary", $"Collect granary {g.Index + 1} ({g.ItemsWaiting} items)",
+                    $"Expedition: {g.ExpeditionName}.", () => (Routines.CollectGranaries(out var w), w)));
+            if (g.ExpeditionId == 0 || g.DaysLeft == 0)
+                list.Add(new(Priority.Urgent, "Granary", $"Granary {g.Index + 1} is idle",
+                    "Send it on an expedition - it's free resources every day."));
+            else if (g.DaysLeft <= 1)
+                list.Add(new(Priority.Suggested, "Granary", $"Granary {g.Index + 1} ends soon",
+                    $"{g.DaysLeft} day(s) left on {g.ExpeditionName}. Extend it to keep it busy."));
+        }
+
+        // Farm
+        if (s.FarmDataLoaded && s.FarmSlots.Count > 0)
+        {
+            var empty = s.FarmSlots.Count(f => !f.Planted);
+            var ready = s.FarmSlots.Sum(f => f.Yield);
+            var unpaid = s.FarmSlots.Count(f => f.Planted && !f.UnderCare);
+            if (ready > 0)
+                list.Add(new(Priority.Urgent, "Farm", $"Collect farm ({ready} produce)", "Your mammets harvested crops for you.",
+                    () => (Routines.CollectFarm(out var w), w)));
+            if (empty > 0)
+                list.Add(new(Priority.Suggested, "Farm", $"{empty} empty farm plot(s)", "Plant seeds and entrust them to the mammets."));
+            if (unpaid > 0)
+                list.Add(new(Priority.Suggested, "Farm", $"{unpaid} plot(s) not under care", "Entrust them so they get watered and harvested automatically."));
+        }
+
+        // Pasture
+        if (s.PastureDataLoaded && s.Animals.Count > 0)
+        {
+            var ready = s.Animals.Count(a => a.LeavingsReady);
+            var hungry = s.Animals.Count(a => a.Food == 0);
+            if (ready > 0)
+                list.Add(new(Priority.Urgent, "Pasture", $"Collect leavings from {ready} animal(s)", "Free materials waiting in the pasture.",
+                    () => (Routines.CollectPasture(out var w), w)));
+            if (hungry > 0)
+                list.Add(new(Priority.Suggested, "Pasture", $"{hungry} hungry animal(s)", "Feed them or entrust them to the mammets."));
+        }
+
+        // Workshop
+        var built = s.Workshops.Count(w => w.Built);
+        if (built > 0)
+            list.Add(new(Priority.Info, "Workshop", $"Check the workshop agenda ({built} workshop(s))",
+                "Make sure tomorrow's cycle is scheduled. Automatic scheduling comes in a later version.",
+                () => (Routines.OpenWorkshop(out var w), w)));
+
+        // Construction
+        foreach (var w in s.Workshops.Where(w => w.UnderConstruction))
+            list.Add(new(Priority.Info, "Build", $"Workshop {w.Index + 1} under construction", $"{w.HoursLeft} hour(s) left."));
+
+        return list.OrderBy(r => r.Priority).ToList();
+    }
+}

@@ -1,0 +1,102 @@
+using System;
+using System.Collections.Generic;
+using Dalamud.Game.Command;
+using Dalamud.Interface.Windowing;
+using Dalamud.Plugin;
+using IslandPilot.Automation;
+using IslandPilot.Game;
+using IslandPilot.Integrations;
+using IslandPilot.Recommendations;
+using IslandPilot.UI;
+
+namespace IslandPilot;
+
+public sealed class Plugin : IDalamudPlugin
+{
+    private const string Command = "/islandpilot";
+    private const string ShortCommand = "/ip";
+
+    private readonly WindowSystem _windows = new("IslandPilot");
+    private readonly MainWindow _main;
+    private DateTime _nextRefresh;
+    private bool _wasOnIsland;
+
+    public TaskRunner Runner { get; }
+    public IslandSnapshot Snapshot { get; private set; } = IslandSnapshot.Empty;
+    public List<Recommendation> Recommendations { get; private set; } = new();
+
+    public Plugin(IDalamudPluginInterface pluginInterface)
+    {
+        pluginInterface.Create<Service>();
+        Service.Config = pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+
+        VNavmesh.Init();
+        Visland.Init();
+        Runner = new TaskRunner();
+
+        _main = new MainWindow(this);
+        _windows.AddWindow(_main);
+
+        var help = new CommandInfo(OnCommand) { HelpMessage = "Open Island Pilot. '/islandpilot stop' stops any running automation." };
+        Service.Commands.AddHandler(Command, help);
+        Service.Commands.AddHandler(ShortCommand, new CommandInfo(OnCommand) { HelpMessage = "Alias of /islandpilot.", ShowInHelp = false });
+
+        pluginInterface.UiBuilder.Draw += _windows.Draw;
+        pluginInterface.UiBuilder.OpenMainUi += () => _main.Toggle();
+        pluginInterface.UiBuilder.OpenConfigUi += () => _main.Show(Page.Settings);
+        Service.Framework.Update += OnFrameworkUpdate;
+    }
+
+    public void Dispose()
+    {
+        Service.Framework.Update -= OnFrameworkUpdate;
+        Service.PluginInterface.UiBuilder.Draw -= _windows.Draw;
+        Service.Commands.RemoveHandler(Command);
+        Service.Commands.RemoveHandler(ShortCommand);
+        Runner.Dispose();
+        _windows.RemoveAllWindows();
+    }
+
+    private void OnCommand(string command, string args)
+    {
+        switch (args.Trim().ToLowerInvariant())
+        {
+            case "stop":
+                Runner.Stop();
+                Service.Chat.Print("[Island Pilot] Automation stopped.");
+                break;
+            case "collect":
+                if (Routines.CollectGranaries(out var w1) is { } g) Runner.Enqueue(g); else if (w1 != null) Service.Chat.PrintError(w1);
+                if (Routines.CollectFarm(out var w2) is { } f) Runner.Enqueue(f); else if (w2 != null) Service.Chat.PrintError(w2);
+                if (Routines.CollectPasture(out var w3) is { } p) Runner.Enqueue(p); else if (w3 != null) Service.Chat.PrintError(w3);
+                break;
+            default:
+                _main.Toggle();
+                break;
+        }
+    }
+
+    private void OnFrameworkUpdate(Dalamud.Plugin.Services.IFramework framework)
+    {
+        if (DateTime.Now < _nextRefresh)
+            return;
+        _nextRefresh = DateTime.Now.AddSeconds(0.5);
+
+        try
+        {
+            Snapshot = IslandSnapshot.Capture();
+            Recommendations = RecommendationEngine.Build(Snapshot);
+        }
+        catch (Exception e)
+        {
+            Service.Log.Error(e, "Failed to read island state");
+            Snapshot = IslandSnapshot.Empty;
+        }
+
+        if (Snapshot.OnIsland && !_wasOnIsland && Service.Config.OpenOnIslandEnter)
+            _main.IsOpen = true;
+        if (!Snapshot.OnIsland && _wasOnIsland)
+            Runner.Stop();
+        _wasOnIsland = Snapshot.OnIsland;
+    }
+}
