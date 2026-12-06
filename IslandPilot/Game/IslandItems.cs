@@ -50,7 +50,8 @@ public static class IslandItems
 
     /// <summary>Is this object an island gathering node? (They're event objects, not regular gathering points.)</summary>
     public static bool IsGatherNode(Dalamud.Game.ClientState.Objects.Types.IGameObject o)
-        => o.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.GatheringPoint
+        => o.BaseId != 0 && Service.Config.NodeBaseIds.Contains(o.BaseId)
+           || o.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.GatheringPoint
            || o.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && NodeNames.Contains(o.Name.TextValue);
 
     public static unsafe int Count(uint itemId) => itemId == 0 ? 0 : InventoryManager.Instance()->GetInventoryItemCount(itemId);

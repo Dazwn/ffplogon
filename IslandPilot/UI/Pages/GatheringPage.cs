@@ -122,10 +122,13 @@ internal static class GatheringPage
         }
 
         ImGui.Spacing();
-        ImGui.TextColored(Theme.TextDim, $"Learned nodes: {c.LearnedNodes.Count}. Island Pilot remembers what every node gave, so it gets faster the more you use it.");
+        ImGui.TextColored(Theme.TextDim, $"Learned nodes: {c.LearnedNodes.Count} ({c.NodeBaseIds.Count} node types). Island Pilot also learns when you gather by hand.");
+        if (c.NodeBaseIds.Count == 0)
+            ImGui.TextColored(Theme.Warn, "Tip: gather one node of each kind by hand (tree, rock, ...) so Island Pilot learns to recognise them.");
         if (c.LearnedNodes.Count > 0 && ImGui.SmallButton("Forget learned nodes"))
         {
             c.LearnedNodes.Clear();
+            c.NodeBaseIds.Clear();
             c.Save();
         }
 
@@ -197,7 +200,9 @@ internal static class GatheringPage
             var d = player == null ? 0 : Vector2.Distance(new Vector2(player.Position.X, player.Position.Z), c);
             sb.AppendLine($"{g.Name}: log area raw {g.MapPixel.X},{g.MapPixel.Y} r{g.MapRadius} -> world {c.X:F0},{c.Y:F0} r{g.WorldRadius:F0} ({d:F0}y from you)");
         }
-        sb.AppendLine($"Learned nodes: {Service.Config.LearnedNodes.Count}");
+        sb.AppendLine($"Learned nodes: {Service.Config.LearnedNodes.Count}, node types: {string.Join(",", Service.Config.NodeBaseIds)}");
+        foreach (var n in Service.Config.LearnedNodes.Values.Take(5))
+            sb.AppendLine($"  {n.Name} [{n.BaseId}] at {n.Position.X:F0},{n.Position.Z:F0} gives {string.Join("/", n.Yields.Select(kv => $"{IslandItems.ItemName(kv.Key)} x{kv.Value}"))}");
         return sb.ToString();
     }
 

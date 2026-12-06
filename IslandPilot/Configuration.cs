@@ -85,6 +85,8 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Every gathering node we've used, keyed by rounded position. Learned automatically while gathering.</summary>
     public Dictionary<string, LearnedNode> LearnedNodes { get; set; } = new();
     public bool GatherStopWhenDone { get; set; } = true;
+    /// <summary>Object BaseIds that turned out to be gathering nodes (learned from your own gathering).</summary>
+    public HashSet<uint> NodeBaseIds { get; set; } = new();
 
     public void Save() => Service.PluginInterface.SavePluginConfig(this);
 }

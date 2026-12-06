@@ -68,7 +68,11 @@ public sealed unsafe class GatherLoop : Step
         return StepResult.Running;
     }
 
-    public override void OnAbort() => VNavmesh.Stop();
+    public override void OnAbort()
+    {
+        PassiveLearner.Suspended = false;
+        VNavmesh.Stop();
+    }
 
     private double Elapsed => (DateTime.Now - _stateStarted).TotalSeconds;
 
@@ -140,7 +144,7 @@ public sealed unsafe class GatherLoop : Step
         {
             // Nothing visible, nothing learned, and the area estimate is unusable.
             Service.Chat.PrintError($"[Island Pilot] I don't know where to find {name} yet and see no untried nodes nearby. " +
-                                    "Walk to where it grows (or gather one by hand) and press Start again.");
+                                    "Gather one by hand (I learn from that) or walk to where it grows, then press Start again.");
             _stalls[_target.ItemId] = 99;
             Go(State.Pick);
             return StepResult.Running;
@@ -307,6 +311,7 @@ public sealed unsafe class GatherLoop : Step
         Detail = $"{_baseDetail} · gathering";
         Service.Targets.Target = _node;
         TargetSystem.Instance()->InteractWithObject((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)_node.Address, true);
+        PassiveLearner.Suspended = true;
         Go(State.WaitResult);
         return StepResult.Running;
     }
@@ -326,15 +331,7 @@ public sealed unsafe class GatherLoop : Step
             _recentlyUsed[key] = DateTime.Now;
             if (gains.Count > 0)
             {
-                var info = Service.Config.LearnedNodes.GetValueOrDefault(key) ?? new LearnedNode
-                {
-                    Position = _node.Position, BaseId = _node.BaseId, Name = _node.Name.TextValue,
-                };
-                foreach (var (id, gain) in gains)
-                    info.Yields[id] = info.Yields.GetValueOrDefault(id) + gain;
-                info.Visits++;
-                Service.Config.LearnedNodes[key] = info;
-                Service.Config.Save();
+                PassiveLearner.Record(_node, gains);
                 if (_target != null && gains.Any(g => g.Id == _target.ItemId))
                     _stalls.Remove(_target.ItemId);
             }
@@ -342,6 +339,7 @@ public sealed unsafe class GatherLoop : Step
             {
                 Service.Log.Warning($"Gathering {_node.Name} produced nothing we could see");
             }
+            PassiveLearner.Suspended = false;
             Go(State.Cooldown);
         }
         return StepResult.Running;

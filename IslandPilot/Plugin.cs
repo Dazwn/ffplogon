@@ -96,6 +96,7 @@ public sealed class Plugin : IDalamudPlugin
             Snapshot = IslandSnapshot.Capture();
             if (Snapshot.OnIsland)
                 Granaries.RefreshCatalog();
+            PassiveLearner.Tick(Snapshot.OnIsland);
             if (DateTime.Now >= _nextProjectRefresh)
             {
                 Projects = Snapshot.OnIsland ? Construction.All(Snapshot) : new();
