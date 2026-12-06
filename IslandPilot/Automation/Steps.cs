@@ -43,8 +43,18 @@ public sealed class Traveller
 {
     private DateTime _lastRequest;
     private DateTime _mountRequested;
+    private int _failedRequests;
 
-    public void Reset() => _lastRequest = _mountRequested = default;
+    /// <summary>Human-readable reason for the current travel state (shown in the status bar).</summary>
+    public string State { get; private set; } = "";
+    public float Distance { get; private set; }
+
+    public void Reset()
+    {
+        _lastRequest = _mountRequested = default;
+        _failedRequests = 0;
+        State = "";
+    }
 
     /// <summary>Returns true once within range. Call every frame.</summary>
     public bool Tick(Vector3 destination, float range)
@@ -53,13 +63,23 @@ public sealed class Traveller
         if (player == null)
             return false;
         var dist = Vector3.Distance(player.Position, destination);
+        Distance = dist;
         if (dist <= range)
         {
             VNavmesh.Stop();
+            State = "arrived";
             return true;
         }
-        if (!VNavmesh.IsReady || Game.PlayerActions.IsBusy)
+        if (!VNavmesh.IsReady)
+        {
+            State = $"waiting for vnavmesh to build the island map ({VNavmesh.BuildProgress:P0})";
             return false;
+        }
+        if (Game.PlayerActions.IsBusy)
+        {
+            State = "waiting (character busy)";
+            return false;
+        }
 
         // Long trip and not mounted: stop, mount, then continue.
         if (dist > Service.Config.MountDistance && Game.PlayerActions.CanMount)
@@ -67,6 +87,7 @@ public sealed class Traveller
             if (_mountRequested == default)
             {
                 VNavmesh.Stop();
+                State = "mounting";
                 if (Game.PlayerActions.TryMount())
                     _mountRequested = DateTime.Now;
                 return false;
@@ -78,10 +99,18 @@ public sealed class Traveller
         if (Game.PlayerActions.IsMounted)
             _mountRequested = default;
 
-        if (!VNavmesh.IsBusy && (DateTime.Now - _lastRequest).TotalSeconds > 2)
+        if (VNavmesh.IsBusy)
+        {
+            State = $"moving, {dist:F0}y to go";
+            _failedRequests = 0;
+        }
+        else if ((DateTime.Now - _lastRequest).TotalSeconds > 2)
         {
             _lastRequest = DateTime.Now;
-            VNavmesh.MoveTo(destination);
+            if (!VNavmesh.MoveTo(destination))
+                _failedRequests++;
+            if (_failedRequests > 0)
+                State = $"vnavmesh can't find a path ({dist:F0}y away)";
         }
         return false;
     }

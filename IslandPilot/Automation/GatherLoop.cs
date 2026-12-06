@@ -40,6 +40,7 @@ public sealed unsafe class GatherLoop : Step
     private readonly Dictionary<uint, int> _stalls = new();
 
     public string Detail { get; private set; } = "";
+    private string _baseDetail = "";
     public override string Description => Detail.Length > 0 ? Detail : "Gathering";
     public override float Timeout => 4 * 3600; // runs until done or stopped
 
@@ -118,20 +119,20 @@ public sealed unsafe class GatherLoop : Step
         {
             _exploring = false;
             _destination = _node.Position;
-            Detail = $"{name}: going to {_node.Name}";
+            Detail = _baseDetail = $"{name}: going to {_node.Name}";
         }
         else if (LearnedPositionFor(_target.ItemId, player.Position) is { } learned)
         {
             _exploring = true; // node not loaded yet; walk to where we've seen it before
             _destination = learned;
-            Detail = $"{name}: heading to a known spot";
+            Detail = _baseDetail = $"{name}: heading to a known spot";
         }
         else if (IslandItems.Gatherable(_target.ItemId) is { } g)
         {
             _exploring = true;
             var c = g.WorldCenter;
             _destination = VNavmesh.GroundAt(c.X, c.Y) ?? new Vector3(c.X, player.Position.Y, c.Y);
-            Detail = $"{name}: exploring its gathering area";
+            Detail = _baseDetail = $"{name}: exploring its gathering area";
         }
         else
         {
@@ -158,14 +159,24 @@ public sealed unsafe class GatherLoop : Step
         if (known != null)
             return known;
 
+        var unknown = nodes.Where(o => !Service.Config.LearnedNodes.ContainsKey(LearnedNode.Key(o.Position))).ToList();
+
         // 2) unknown nodes inside the gathering-log area
-        if (area == null)
-            return null;
-        var centre = area.WorldCenter;
-        var radius = area.WorldRadius + 10;
-        return nodes
-            .Where(o => !Service.Config.LearnedNodes.ContainsKey(LearnedNode.Key(o.Position)))
-            .Where(o => Vector2.Distance(new Vector2(o.Position.X, o.Position.Z), centre) <= radius)
+        if (area != null)
+        {
+            var centre = area.WorldCenter;
+            var radius = area.WorldRadius + 10;
+            var inArea = unknown
+                .Where(o => Vector2.Distance(new Vector2(o.Position.X, o.Position.Z), centre) <= radius)
+                .OrderBy(o => Vector3.Distance(o.Position, from))
+                .FirstOrDefault();
+            if (inArea != null)
+                return inArea;
+        }
+
+        // 3) any nearby node we haven't tried yet: gather it to learn what it gives.
+        return unknown
+            .Where(o => Vector3.Distance(o.Position, from) < 100)
             .OrderBy(o => Vector3.Distance(o.Position, from))
             .FirstOrDefault();
     }
@@ -194,7 +205,7 @@ public sealed unsafe class GatherLoop : Step
                 _node = n;
                 _exploring = false;
                 _destination = n.Position;
-                Detail = $"{IslandItems.ItemName(_target.ItemId)}: going to {n.Name}";
+                Detail = _baseDetail = $"{IslandItems.ItemName(_target.ItemId)}: going to {n.Name}";
                 return StepResult.Running;
             }
             if (new Vector2(player.Position.X - _destination.X, player.Position.Z - _destination.Z).Length() < 6 || Elapsed > 60)
@@ -224,6 +235,7 @@ public sealed unsafe class GatherLoop : Step
         }
 
         _travel.Tick(_destination, _exploring ? 5 : InteractRange);
+        Detail = $"{_baseDetail} · {_travel.State}";
         return StepResult.Running;
     }
 

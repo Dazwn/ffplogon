@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
@@ -128,6 +129,16 @@ internal static class GatheringPage
             c.Save();
         }
 
+        // --- diagnostics ---
+        ImGui.Spacing();
+        if (ImGui.CollapsingHeader("Diagnostics (copy this when reporting a problem)"))
+        {
+            var text = Diagnostics();
+            if (ImGui.SmallButton("Copy diagnostics"))
+                ImGui.SetClipboardText(text);
+            ImGui.TextColored(Theme.TextDim, text);
+        }
+
         // --- optional Visland routes ---
         ImGui.Spacing();
         if (ImGui.CollapsingHeader("Advanced: run a Visland route instead"))
@@ -144,6 +155,43 @@ internal static class GatheringPage
                     Visland.StopRoute();
             }
         }
+    }
+
+    private static unsafe string Diagnostics()
+    {
+        var sb = new System.Text.StringBuilder();
+        var player = Service.Objects.LocalPlayer;
+        var mji = FFXIVClientStructs.FFXIV.Client.Game.MJI.MJIManager.Instance();
+        sb.AppendLine($"Version {Service.PluginInterface.Manifest.AssemblyVersion}");
+        sb.AppendLine($"Player: {(player == null ? "none" : $"{player.Position.X:F1}, {player.Position.Y:F1}, {player.Position.Z:F1}")}  map {Service.ClientState.MapId}  territory {Service.ClientState.TerritoryType}");
+        sb.AppendLine($"Island mode: {(mji == null ? -1 : (int)mji->CurrentMode)}  mounted: {PlayerActions.IsMounted}  busy: {PlayerActions.IsBusy}");
+        sb.AppendLine($"vnavmesh: installed {VNavmesh.IsInstalled}, ready {VNavmesh.IsReady}, busy {VNavmesh.IsBusy}, build {VNavmesh.BuildProgress:P0}");
+        if (Service.Data.GetExcelSheet<Lumina.Excel.Sheets.Map>().TryGetRow(Service.ClientState.MapId, out var map))
+            sb.AppendLine($"Map: size {map.SizeFactor} offset {map.OffsetX},{map.OffsetY}");
+
+        var nodes = Service.Objects.Where(o => o.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.GatheringPoint).ToList();
+        sb.AppendLine($"Gathering points visible: {nodes.Count} (targetable {nodes.Count(n => n.IsTargetable)})");
+        if (player != null)
+            foreach (var n in nodes.OrderBy(n => Vector3.Distance(n.Position, player.Position)).Take(5))
+            {
+                var learned = Service.Config.LearnedNodes.GetValueOrDefault(LearnedNode.Key(n.Position));
+                sb.AppendLine($"  {n.Name} [{n.BaseId}] {Vector3.Distance(n.Position, player.Position):F0}y at {n.Position.X:F0},{n.Position.Z:F0}" +
+                              (learned != null ? $" gives {string.Join("/", learned.Yields.Keys.Select(IslandItems.ItemName))}" : " (not learned)"));
+            }
+        foreach (var t in Service.Config.GatherList.Where(t => t.Enabled).Take(5))
+        {
+            var g = IslandItems.Gatherable(t.ItemId);
+            if (g == null)
+            {
+                sb.AppendLine($"{IslandItems.ItemName(t.ItemId)}: not in gathering log");
+                continue;
+            }
+            var c = g.WorldCenter;
+            var d = player == null ? 0 : Vector2.Distance(new Vector2(player.Position.X, player.Position.Z), c);
+            sb.AppendLine($"{g.Name}: log area raw {g.MapPixel.X},{g.MapPixel.Y} r{g.MapRadius} -> world {c.X:F0},{c.Y:F0} r{g.WorldRadius:F0} ({d:F0}y from you)");
+        }
+        sb.AppendLine($"Learned nodes: {Service.Config.LearnedNodes.Count}");
+        return sb.ToString();
     }
 
     private static void Add(uint itemId, int amount)
