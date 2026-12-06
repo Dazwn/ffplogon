@@ -183,8 +183,9 @@ public sealed unsafe class InteractStep(string what, Vector3 near, uint baseId, 
 
     public override StepResult Tick()
     {
-        if (Service.Condition[ConditionFlag.OccupiedInEvent] || Service.Condition[ConditionFlag.OccupiedInQuestEvent])
-            return StepResult.Done; // interaction started
+        if (Service.Condition[ConditionFlag.OccupiedInEvent] || Service.Condition[ConditionFlag.OccupiedInQuestEvent]
+            || Menus.AnyOpen() || GameUi.VisibleAddons().Exists(n => n.StartsWith("MJI") && n != "MJIHud"))
+            return StepResult.Done; // interaction started (a menu or island window is open)
         if ((DateTime.Now - _lastAttempt).TotalSeconds < 1.5)
             return StepResult.Running;
         _lastAttempt = DateTime.Now;
@@ -269,6 +270,54 @@ public static unsafe class GameUi
         }
         addon->FireCallback((uint)values.Length, atk);
         return true;
+    }
+
+    private static readonly System.Collections.Generic.HashSet<string> Noise =
+    [
+        "NamePlate", "ChatLog", "ChatLogPanel_0", "ChatLogPanel_1", "ChatLogPanel_2", "ChatLogPanel_3", "Hud", "_NaviMap",
+        "ScreenInfoFrontBack", "Filter", "FadeMiddle", "FadeBack", "ScreenLog", "DTR", "NowLoading",
+    ];
+
+    /// <summary>Names of all game windows currently visible (minus the always-on HUD bits).</summary>
+    public static System.Collections.Generic.List<string> VisibleAddons()
+    {
+        var result = new System.Collections.Generic.List<string>();
+        var mgr = FFXIVClientStructs.FFXIV.Client.UI.RaptureAtkUnitManager.Instance();
+        if (mgr == null)
+            return result;
+        ref var list = ref mgr->AtkUnitManager.AllLoadedUnitsList;
+        for (var i = 0; i < list.Count; i++)
+        {
+            var a = list.Entries[i].Value;
+            if (a == null || !a->IsVisible)
+                continue;
+            var name = a->NameString;
+            if (name.Length == 0 || name.StartsWith('_') || Noise.Contains(name) || name.StartsWith("Island Pilot"))
+                continue;
+            result.Add(name);
+        }
+        return result;
+    }
+
+    /// <summary>All non-empty text values of a window (useful for unknown menus).</summary>
+    public static System.Collections.Generic.List<string> Texts(string addonName)
+    {
+        var result = new System.Collections.Generic.List<string>();
+        var a = GetAddon(addonName);
+        if (a == null)
+            return result;
+        for (var i = 0; i < a->AtkValuesCount; i++)
+        {
+            var v = a->AtkValues[i];
+            if (v.Type is FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.String or FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.ConstString
+                    or FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.ManagedString && v.String.HasValue)
+            {
+                var s = v.String.ToString();
+                if (s.Length > 0)
+                    result.Add(s);
+            }
+        }
+        return result;
     }
 
     public static bool IsAddonReady(string name)

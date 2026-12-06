@@ -7,7 +7,7 @@ namespace IslandPilot.Automation;
 /// <summary>Reads and clicks entries of the game's small option menus (SelectString / SelectIconString).</summary>
 public static unsafe class Menus
 {
-    public static readonly string[] MenuAddons = ["SelectString", "SelectIconString"];
+    public static readonly string[] MenuAddons = ["SelectString", "SelectIconString", "ContextMenu"];
 
     public static List<string> Entries(string addonName)
     {
@@ -15,6 +15,13 @@ public static unsafe class Menus
         var addon = GameUi.GetAddon(addonName);
         if (addon == null)
             return result;
+        if (addonName == "ContextMenu")
+        {
+            // Context menus keep their entries as plain text values.
+            foreach (var t in GameUi.Texts(addonName))
+                result.Add(StripPayloads(t));
+            return result;
+        }
         PopupMenu* menu = addonName switch
         {
             "SelectString" => (PopupMenu*)&((AddonSelectString*)addon)->PopupMenu,
@@ -42,7 +49,10 @@ public static unsafe class Menus
             {
                 if (!pattern.IsMatch(entries[i]))
                     continue;
-                GameUi.FireCallback(name, i);
+                if (name == "ContextMenu")
+                    ((AddonContextMenu*)GameUi.GetAddon(name))->OnMenuSelected(i, 0);
+                else
+                    GameUi.FireCallback(name, i);
                 return entries[i];
             }
         }

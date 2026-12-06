@@ -17,7 +17,9 @@ public sealed class BuildMenuStep(string projectName) : Step
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private DateTime _lastClick;
-    public string? Outcome { get; private set; }
+    private DateTime _started;
+    private bool _reported;
+    public override void OnStart() => _started = DateTime.Now;
     public override string Description => $"Choose 'upgrade' for {projectName}";
     public override float Timeout => 20f;
 
@@ -54,6 +56,16 @@ public sealed class BuildMenuStep(string projectName) : Step
             Service.Chat.PrintError($"[Island Pilot] I don't know which option builds {projectName}. Options were: {string.Join(" | ", seen)}. " +
                                     "Pick it yourself; tell me which one it was so I can add it.");
             return StepResult.Done;
+        }
+        // Nothing we recognise after a few seconds: tell the player what's on screen, so we can teach it.
+        if (!_reported && (DateTime.Now - _started).TotalSeconds > 4)
+        {
+            _reported = true;
+            var open = GameUi.VisibleAddons();
+            var detail = string.Join("; ", open.ConvertAll(n => { var t = GameUi.Texts(n); return t.Count > 0 ? $"{n} [{string.Join(" | ", t.GetRange(0, Math.Min(6, t.Count)))}]" : n; }));
+            Service.Log.Warning($"Build: no known menu. Open windows: {detail}");
+            Service.Chat.PrintError($"[Island Pilot] I don't recognise the window that opened. Open windows: {string.Join(", ", open)}. " +
+                                    "Please send this message to the developer (/xllog has the details).");
         }
         return StepResult.Running;
     }
