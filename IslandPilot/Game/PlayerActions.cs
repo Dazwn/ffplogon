@@ -27,6 +27,13 @@ public static unsafe class PlayerActions
         }
     }
 
+    public static bool IsSwimming => Service.Condition[ConditionFlag.Swimming];
+    public static bool IsDiving => Service.Condition[ConditionFlag.Diving];
+    public static bool InWater => IsSwimming || IsDiving;
+
+    /// <summary>Island Sanctuary's sea surface is at height 0 (vnavmesh relies on this too); anything clearly below is underwater.</summary>
+    public static bool IsUnderwater(System.Numerics.Vector3 p) => p.Y < -1.5f;
+
     public static bool IsBusy
         => Service.Condition[ConditionFlag.Casting] || Service.Condition[ConditionFlag.OccupiedInEvent]
            || Service.Condition[ConditionFlag.Jumping] || Service.Condition[ConditionFlag.BetweenAreas]

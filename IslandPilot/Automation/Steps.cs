@@ -56,6 +56,10 @@ public sealed class Traveller
     private Vector3? _detour;
     private static readonly Random Rng = new();
 
+    // Water: walk/swim on the surface to above the target, dive, then use a 3D path underwater.
+    private bool _pathIsFly;
+    private DateTime _lastDive;
+
     /// <summary>True once every unstuck trick failed; the caller should pick another destination.</summary>
     public bool Stuck { get; private set; }
 
@@ -72,6 +76,8 @@ public sealed class Traveller
         _stuckLevel = 0;
         _detour = null;
         _sampleAt = default;
+        _pathIsFly = false;
+        _lastDive = default;
         Stuck = false;
         State = "";
     }
@@ -105,7 +111,27 @@ public sealed class Traveller
         }
 
         // Long trip and not mounted: stop, mount, then continue.
-        if (dist > Service.Config.MountDistance && Game.PlayerActions.CanMount)
+        var underwater = Game.PlayerActions.IsUnderwater(destination);
+        var flat = Vector2.Distance(new(player.Position.X, player.Position.Z), new(destination.X, destination.Z));
+        var wantFly = Game.PlayerActions.IsDiving || (underwater && Game.PlayerActions.IsSwimming);
+
+        // Swimming above an underwater target: dive.
+        if (underwater && Game.PlayerActions.IsSwimming && !Game.PlayerActions.IsDiving && flat < 40
+            && (DateTime.Now - _lastDive).TotalSeconds > 1.5)
+        {
+            _lastDive = DateTime.Now;
+            State = "diving";
+            Game.PlayerActions.Jump(); // the jump button dives while swimming
+        }
+        // Switched between surface and diving: the current path is for the wrong mode, plan again.
+        if (VNavmesh.IsBusy && wantFly != _pathIsFly)
+        {
+            VNavmesh.Stop();
+            _lastRequest = default;
+        }
+
+        if (dist > Service.Config.MountDistance && Game.PlayerActions.CanMount && !Game.PlayerActions.InWater
+            && !(underwater && flat < Service.Config.MountDistance))
         {
             if (_mountRequested == default)
             {
@@ -135,7 +161,8 @@ public sealed class Traveller
             else if (!VNavmesh.IsBusy && (DateTime.Now - _lastRequest).TotalSeconds > 1)
             {
                 _lastRequest = DateTime.Now;
-                VNavmesh.MoveTo(side);
+                _pathIsFly = wantFly;
+                VNavmesh.MoveTo(side, wantFly);
             }
             State = "stepping around an obstacle";
             return false;
@@ -154,7 +181,7 @@ public sealed class Traveller
         {
             if (_idleSince == default)
                 _idleSince = DateTime.Now;
-            if (dist <= closeEnough && (DateTime.Now - _idleSince).TotalSeconds > 0.5)
+            if (dist <= closeEnough && (DateTime.Now - _idleSince).TotalSeconds > 0.5 && !(underwater && !Game.PlayerActions.IsDiving))
             {
                 State = "arrived (as close as possible)";
                 return true;
@@ -164,7 +191,12 @@ public sealed class Traveller
         {
             _lastRequest = DateTime.Now;
             _requests++;
-            if (!VNavmesh.MoveCloseTo(destination, Math.Max(0.5f, range - 0.5f)))
+            _pathIsFly = wantFly;
+            var ok = VNavmesh.MoveCloseTo(destination, Math.Max(0.5f, range - 0.5f), wantFly);
+            // Underwater target but not in the water yet: no walking path to the sea floor? Head for the surface above it.
+            if (!ok && underwater && !wantFly)
+                ok = VNavmesh.MoveCloseTo(new Vector3(destination.X, 0, destination.Z), 3f);
+            if (!ok)
                 _failedRequests++;
             if (_failedRequests > 0)
                 State = $"vnavmesh can't find a path ({dist:F0}y away)";
@@ -198,6 +230,8 @@ public sealed class Traveller
         // No real progress for 2 seconds while "moving": we're stuck.
         _stuckLevel++;
         Service.Log.Info($"Stuck at {pos} (level {_stuckLevel})");
+        if (Game.PlayerActions.IsDiving && _stuckLevel <= 2)
+            _stuckLevel = 3; // can't jump underwater, go straight to swimming around the obstacle
         switch (_stuckLevel)
         {
             case 1:
@@ -215,7 +249,9 @@ public sealed class Traveller
                 var angle = Rng.NextDouble() * Math.PI * 2;
                 var d = 4 + Rng.NextDouble() * 4;
                 var target = new Vector3(pos.X + (float)(Math.Cos(angle) * d), pos.Y, pos.Z + (float)(Math.Sin(angle) * d));
-                _detour = VNavmesh.GroundAt(target.X, target.Z) ?? target;
+                _detour = Game.PlayerActions.IsDiving
+                    ? target with { Y = Math.Min(-1f, pos.Y + (float)(Rng.NextDouble() * 4 - 1)) }
+                    : VNavmesh.GroundAt(target.X, target.Z) ?? target;
                 VNavmesh.Stop();
                 _lastRequest = default;
                 break;

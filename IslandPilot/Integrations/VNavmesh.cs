@@ -40,11 +40,12 @@ public static class VNavmesh
     public static float BuildProgress => Try(() => _buildProgress!.InvokeFunc(), 0f);
     public static bool IsBusy => Try(() => _pathfindInProgress!.InvokeFunc() || _pathIsRunning!.InvokeFunc(), false);
 
-    public static bool MoveTo(Vector3 destination) => Try(() => _pathfindAndMoveTo!.InvokeFunc(destination, false), false);
+    /// <param name="fly">3D path through the air/water volume; on the island that's what we use while diving.</param>
+    public static bool MoveTo(Vector3 destination, bool fly = false) => Try(() => _pathfindAndMoveTo!.InvokeFunc(destination, fly), false);
 
     /// <summary>Walk until within <paramref name="range"/> of the destination (works for targets inside obstacles, like trees).</summary>
-    public static bool MoveCloseTo(Vector3 destination, float range)
-        => Try(() => _pathfindAndMoveCloseTo!.InvokeFunc(destination, false, range), false) || MoveTo(destination);
+    public static bool MoveCloseTo(Vector3 destination, float range, bool fly = false)
+        => Try(() => _pathfindAndMoveCloseTo!.InvokeFunc(destination, fly, range), false) || MoveTo(destination, fly);
 
     /// <summary>Snap a map position (X/Z, height unknown) onto walkable ground. Returns null if there's none nearby.</summary>
     public static Vector3? GroundAt(float x, float z)
