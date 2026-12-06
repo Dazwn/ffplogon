@@ -132,6 +132,29 @@ internal static class GatheringPage
             c.Save();
         }
 
+        // --- learned nodes ---
+        if (c.LearnedNodes.Count > 0 && ImGui.CollapsingHeader($"Learned nodes ({c.LearnedNodes.Count})"))
+        {
+            var me = Service.Objects.LocalPlayer?.Position ?? Vector3.Zero;
+            using var lt = ImRaii.Table("learned", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.PadOuterX | ImGuiTableFlags.ScrollY, new Vector2(0, 220));
+            if (lt)
+            {
+                ImGui.TableSetupColumn("Node");
+                ImGui.TableSetupColumn("Gives");
+                ImGui.TableSetupColumn("Visits", ImGuiTableColumnFlags.WidthFixed, 50);
+                ImGui.TableSetupColumn("Distance", ImGuiTableColumnFlags.WidthFixed, 70);
+                ImGui.TableHeadersRow();
+                foreach (var n in c.LearnedNodes.Values.OrderBy(n => Vector3.Distance(n.Position, me)))
+                {
+                    ImGui.TableNextRow();
+                    ImGui.TableNextColumn(); ImGui.TextUnformatted(n.Name);
+                    ImGui.TableNextColumn(); ImGui.TextColored(Theme.TextDim, string.Join(", ", n.Yields.Select(kv => $"{IslandItems.ItemName(kv.Key)} ×{kv.Value}")));
+                    ImGui.TableNextColumn(); ImGui.TextUnformatted(n.Visits.ToString());
+                    ImGui.TableNextColumn(); ImGui.TextUnformatted($"{Vector3.Distance(n.Position, me):F0}y");
+                }
+            }
+        }
+
         // --- diagnostics ---
         ImGui.Spacing();
         if (ImGui.CollapsingHeader("Diagnostics (copy this when reporting a problem)"))

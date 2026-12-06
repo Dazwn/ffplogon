@@ -41,6 +41,8 @@ public sealed unsafe class GatherLoop : Step
     private readonly Dictionary<string, DateTime> _recentlyUsed = new(); // node key -> when we gathered it
     private readonly Dictionary<uint, int> _stalls = new();
     private int _interactAttempts;
+    private int _lastGainTotal;
+    private DateTime _lastGainChange;
     private DateTime _dismountedAt;
     private bool _sawBusy;
 
@@ -312,10 +314,16 @@ public sealed unsafe class GatherLoop : Step
             Go(State.Pick);
             return StepResult.Running;
         }
-        _before = Service.Config.GatherList.Select(t => t.ItemId)
-            .Concat(IslandItems.Gatherables.Select(g => g.ItemId))
-            .Distinct()
-            .ToDictionary(id => id, IslandItems.Count);
+        // Snapshot the inventory only on the first click at this node, so retries don't hide earlier loot.
+        if (_interactAttempts == 0)
+        {
+            _before = Service.Config.GatherList.Select(t => t.ItemId)
+                .Concat(IslandItems.Gatherables.Select(g => g.ItemId))
+                .Distinct()
+                .ToDictionary(id => id, IslandItems.Count);
+            _lastGainTotal = 0;
+            _lastGainChange = DateTime.Now;
+        }
         Detail = $"{_baseDetail} · gathering";
         Service.Targets.Target = _node;
         TargetSystem.Instance()->OpenObjectInteraction((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)_node.Address);
@@ -337,18 +345,24 @@ public sealed unsafe class GatherLoop : Step
         if (busy)
             _sawBusy = true;
 
-        // The interaction didn't start at all (e.g. the game used it to dismount us): retry quickly
-        // instead of waiting for the full timeout.
-        if (!_sawBusy && gains.Count == 0 && !nodeGone && Elapsed > 1.5)
+        var total = gains.Sum(g => g.Gain);
+        if (total != _lastGainTotal)
         {
-            if (_interactAttempts < 3)
-            {
-                Go(PlayerActions.IsMounted ? State.EnsureMode : State.Interact);
-                return StepResult.Running;
-            }
+            _lastGainTotal = total;
+            _lastGainChange = DateTime.Now;
+        }
+        var settled = (DateTime.Now - _lastGainChange).TotalSeconds > 1.0;
+
+        // Nothing at all happened (e.g. the game used the click to dismount us): click again, but give the
+        // gathering animation plenty of time first so we never gather the same node twice by accident.
+        if (!_sawBusy && total == 0 && !nodeGone && Elapsed > 4.5 && _interactAttempts < 3)
+        {
+            Go(PlayerActions.IsMounted ? State.EnsureMode : State.Interact);
+            return StepResult.Running;
         }
 
-        if ((gains.Count > 0 || nodeGone) && !busy && Elapsed > 1.0 || Elapsed > 10)
+        var finished = total > 0 ? settled && !busy : nodeGone && !busy && Elapsed > 1.0;
+        if (finished || Elapsed > 12)
         {
             var key = LearnedNode.Key(_node!.Position);
             _recentlyUsed[key] = DateTime.Now;
@@ -358,7 +372,7 @@ public sealed unsafe class GatherLoop : Step
                 if (_target != null && gains.Any(g => g.Id == _target.ItemId))
                     _stalls.Remove(_target.ItemId);
             }
-            else if (Elapsed > 10)
+            else
             {
                 Service.Log.Warning($"Gathering {_node.Name} produced nothing we could see");
             }
