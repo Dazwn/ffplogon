@@ -124,13 +124,41 @@ public static class ModeGate
     private static string _asked = "";
     private static System.DateTime _askedAt;
 
-    public static bool Ready(uint mode, string what)
+    /// <summary>The game's value for Gather mode (verified).</summary>
+    public const uint GatherValue = 1;
+
+    /// <summary>
+    /// Is the named mode ("Gather", "Capture", ...) active? The number the game reports for a mode isn't
+    /// documented (only Gather's is known), so the first time we need a mode we learn it from the player:
+    /// whatever non-Gather mode they're in when we ask (or switch to after we ask) is that mode.
+    /// </summary>
+    public static bool Ready(string mode, string what)
     {
-        if (IslandModes.Current.Mode == mode)
+        var current = IslandModes.Current.Mode;
+        if (mode == "Gather")
+            return Done(current == GatherValue);
+        if (Service.Config.ModeValues.TryGetValue(mode, out var known))
+            return Done(current == known) || Ask(what);
+        // Not learned yet: any real mode other than Gather counts, and we remember it.
+        if (current != 0 && current != GatherValue)
         {
-            _asked = "";
-            return true;
+            Service.Config.ModeValues[mode] = current;
+            Service.Config.Save();
+            Service.Log.Info($"Learned: {mode} mode is reported as {current}");
+            return Done(true);
         }
+        return Ask(what);
+    }
+
+    private static bool Done(bool ok)
+    {
+        if (ok)
+            _asked = "";
+        return ok;
+    }
+
+    private static bool Ask(string what)
+    {
         if (_asked != what || (System.DateTime.Now - _askedAt).TotalSeconds > 60)
         {
             _asked = what;
@@ -138,6 +166,12 @@ public static class ModeGate
             Service.Chat.Print($"[Island Pilot] Please switch to {what} (island HUD mode menu). I'll wait and continue automatically.");
         }
         return false;
+    }
+
+    public static void Forget()
+    {
+        Service.Config.ModeValues.Clear();
+        Service.Config.Save();
     }
 }
 

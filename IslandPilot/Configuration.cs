@@ -93,6 +93,8 @@ public sealed class Configuration : IPluginConfiguration
     public Dictionary<string, List<List<int>>> ModeRecipes { get; set; } = new();
     /// <summary>Let the plugin switch island modes (Gather, Capture...) itself. Off: it asks you and waits.</summary>
     public bool AutoSwitchModes { get; set; } = false;
+    /// <summary>The value the game reports (MJIManager.CurrentMode) for a named mode, learned from the player ("Capture" -> n).</summary>
+    public Dictionary<string, uint> ModeValues { get; set; } = new();
     /// <summary>Wild animals to catch: BNpcBase id -> how many more to catch.</summary>
     public Dictionary<uint, int> CaptureList { get; set; } = new();
     /// <summary>Names of wild animal types we've seen (BNpcBase id -> name).</summary>

@@ -426,7 +426,7 @@ public sealed unsafe class GatherLoop : Step
         if (!Service.Config.AutoSwitchModes)
         {
             // Manual: wait for the player to pick Gather mode.
-            if (ModeGate.Ready(GatherMode, "Gather mode"))
+            if (ModeGate.Ready("Gather", "Gather mode"))
             {
                 Go(State.Interact);
                 return StepResult.Running;

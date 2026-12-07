@@ -98,7 +98,17 @@ internal static class SetupPage
             ? "Automatic mode switching is ON (Settings). Modes marked 'learn' haven't been seen yet: switch to them once by hand and the clicks are remembered."
             : "You pick island modes yourself: when automation needs one (Gather, Capture with a tool...), it tells you and waits. " +
               "Automatic switching can be turned on in Settings (experimental).");
-        ImGui.TextColored(Theme.Text, $"Current: {IslandModes.Describe(IslandModes.Current)}");
+        var cur = IslandModes.Current;
+        var learnedName = Service.Config.ModeValues.FirstOrDefault(kv => kv.Value == cur.Mode).Key
+                          ?? (cur.Mode == ModeGate.GatherValue ? "Gather" : cur.Mode == 0 ? "no mode" : "unknown");
+        ImGui.TextColored(Theme.Text, $"Current mode: {learnedName} (game value {cur.Mode}{(cur.Item != 0 ? $", item {cur.Item}" : "")})");
+        if (Service.Config.ModeValues.Count > 0)
+        {
+            ImGui.TextColored(Theme.TextDim, "Learned: " + string.Join(", ", Service.Config.ModeValues.Select(kv => $"{kv.Key} = {kv.Value}")));
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Forget##modevalues"))
+                ModeGate.Forget();
+        }
         if (!Service.Config.AutoSwitchModes)
             return;
         foreach (var m in IslandModes.All)
