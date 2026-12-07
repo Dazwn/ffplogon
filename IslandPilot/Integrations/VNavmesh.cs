@@ -20,6 +20,7 @@ public static class VNavmesh
     private static ICallGateSubscriber<Vector3, bool, float, Vector3?>? _pointOnFloor;
     private static ICallGateSubscriber<Vector3, float, float, Vector3?>? _nearestPoint;
     private static ICallGateSubscriber<bool>? _rebuild;
+    private static ICallGateSubscriber<System.Collections.Generic.List<Vector3>>? _waypoints;
 
     public static void Init()
     {
@@ -34,12 +35,30 @@ public static class VNavmesh
         _pointOnFloor = pi.GetIpcSubscriber<Vector3, bool, float, Vector3?>("vnavmesh.Query.Mesh.PointOnFloor");
         _nearestPoint = pi.GetIpcSubscriber<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPoint");
         _rebuild = pi.GetIpcSubscriber<bool>("vnavmesh.Nav.Rebuild");
+        _waypoints = pi.GetIpcSubscriber<System.Collections.Generic.List<Vector3>>("vnavmesh.Path.ListWaypoints");
     }
 
     public static bool IsInstalled => Dependencies.IsLoaded("vnavmesh");
 
     public static bool IsReady => Try(() => _isReady!.InvokeFunc(), false);
     public static float BuildProgress => Try(() => _buildProgress!.InvokeFunc(), 0f);
+    /// <summary>Still calculating a route (not moving yet).</summary>
+    public static bool IsPathfinding => Try(() => _pathfindInProgress!.InvokeFunc(), false);
+    /// <summary>Actually walking a route.</summary>
+    public static bool IsFollowingPath => Try(() => _pathIsRunning!.InvokeFunc(), false);
+
+    /// <summary>Length of the route still ahead (along the path, not straight line), or null if unknown.</summary>
+    public static float? RemainingPath(Vector3 from)
+    {
+        var wps = Try(() => _waypoints!.InvokeFunc(), null);
+        if (wps == null || wps.Count == 0)
+            return null;
+        var len = Vector3.Distance(from, wps[0]);
+        for (var i = 1; i < wps.Count; i++)
+            len += Vector3.Distance(wps[i - 1], wps[i]);
+        return len;
+    }
+
     public static bool IsBusy => Try(() => _pathfindInProgress!.InvokeFunc() || _pathIsRunning!.InvokeFunc(), false);
 
     /// <param name="fly">3D path through the air/water volume; on the island that's what we use while diving.</param>

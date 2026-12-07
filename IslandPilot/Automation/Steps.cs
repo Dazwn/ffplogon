@@ -182,13 +182,23 @@ public sealed class Traveller
             return false;
         }
 
+        if (VNavmesh.IsPathfinding && !VNavmesh.IsFollowingPath)
+        {
+            // Route still being calculated (can take a few seconds for long trips): not stuck, just wait.
+            State = $"planning the route ({dist:F0}y)";
+            _idleSince = default;
+            ResetSample(player.Position);
+            _windowAt = default;
+            return false;
+        }
         if (VNavmesh.IsBusy)
         {
-            State = $"moving, {dist:F0}y to go";
+            var remaining = VNavmesh.RemainingPath(player.Position) ?? dist;
+            State = $"moving, {remaining:F0}y to go";
             _failedRequests = 0;
             _idleSince = default;
             CheckProgress(player.Position);
-            CheckGettingCloser(player.Position, dist);
+            CheckGettingCloser(player.Position, remaining);
             return false;
         }
         // vnavmesh stopped on its own. If we already asked and we're close, that's as near as we can get.
@@ -269,7 +279,7 @@ public sealed class Traveller
         return null;
     }
 
-    /// <summary>Over 8 seconds we must get at least 3 yalms closer, or move somewhere else entirely.</summary>
+    /// <summary>Over 8 seconds the route ahead must get at least 3 yalms shorter, or we must move somewhere else entirely.</summary>
     private void CheckGettingCloser(Vector3 pos, float dist)
     {
         if (_windowAt == default || Vector3.Distance(pos, _windowPos) > 10 || dist < _windowDist - 3)
@@ -326,7 +336,7 @@ public sealed class Traveller
             ResetSample(pos);
             return;
         }
-        if ((DateTime.Now - _sampleAt).TotalSeconds < 2.0 || Game.PlayerActions.IsBusy)
+        if ((DateTime.Now - _sampleAt).TotalSeconds < 2.5 || Game.PlayerActions.IsBusy || Game.PlayerActions.IsMounted && Service.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.Mounting])
             return;
 
         // No real progress for 2 seconds while "moving": we're stuck.
