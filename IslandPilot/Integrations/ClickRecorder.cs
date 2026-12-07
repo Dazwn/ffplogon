@@ -36,6 +36,7 @@ public sealed unsafe class ClickRecorder : IDisposable
             Service.Log.Error(e, "Click recorder unavailable");
         }
         Service.AddonLifecycle.RegisterListener(AddonEvent.PostSetup, OnAddonOpen);
+        _hook?.Enable(); // always on: also used to learn island mode switching (read-only)
     }
 
     public void Dispose()
@@ -48,14 +49,12 @@ public sealed unsafe class ClickRecorder : IDisposable
     {
         _lines.Clear();
         Recording = true;
-        _hook?.Enable();
         Add("--- recording started ---");
     }
 
     public void Stop()
     {
         Recording = false;
-        _hook?.Disable();
         Add("--- recording stopped ---");
     }
 
@@ -81,14 +80,34 @@ public sealed unsafe class ClickRecorder : IDisposable
     {
         try
         {
-            if (Recording && addon != null)
-                Add($"CLICK {addon->NameString} values=[{Format(valueCount, values)}] close={close}");
+            if (addon != null)
+            {
+                var name = addon->NameString;
+                if (name is "ContextIconMenu" or "MJIHud")
+                    Game.IslandModes.Observe(name, Ints(valueCount, values));
+                if (Recording)
+                    Add($"CLICK {name} values=[{Format(valueCount, values)}] close={close}");
+            }
         }
         catch (Exception e)
         {
             Service.Log.Error(e, "Click recorder failed to log");
         }
         return _hook!.Original(addon, valueCount, values, close);
+    }
+
+    private static int[] Ints(uint count, AtkValue* values)
+    {
+        var r = new int[Math.Min(count, 16)];
+        for (var i = 0; i < r.Length; i++)
+            r[i] = values[i].Type switch
+            {
+                AtkValueType.Int => values[i].Int,
+                AtkValueType.UInt => (int)values[i].UInt,
+                AtkValueType.Bool => values[i].Byte,
+                _ => 0,
+            };
+        return r;
     }
 
     private static string Format(uint count, AtkValue* values)

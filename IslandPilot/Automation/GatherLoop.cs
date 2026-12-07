@@ -425,6 +425,7 @@ public sealed unsafe class GatherLoop : Step
             return StepResult.Running; // let the dismount animation finish
         if (mji->CurrentMode == GatherMode)
         {
+            IslandModes.Switching = false;
             GameUi.FireCallback("ContextIconMenu", -1); // close the mode menu if we opened it
             Go(State.Interact);
             return StepResult.Running;
@@ -438,10 +439,14 @@ public sealed unsafe class GatherLoop : Step
         if ((DateTime.Now - _lastClick).TotalSeconds < 0.7)
             return StepResult.Running;
         _lastClick = DateTime.Now;
-        if (GameUi.IsAddonReady("ContextIconMenu"))
-            GameUi.FireCallback("ContextIconMenu", 0, 1, 82042, 0, 0);
+        if (IslandModes.MenuOpen)
+        {
+            IslandModes.Switching = true;
+            foreach (var click in IslandModes.Recipe(IslandModes.Gather, 0))
+                GameUi.FireCallback("ContextIconMenu", click);
+        }
         else
-            GameUi.FireCallback("MJIHud", 11, 0);
+            IslandModes.OpenMenu();
         return StepResult.Running;
     }
 

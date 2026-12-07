@@ -82,6 +82,7 @@ public static unsafe class Routines
 
     /// <summary>Gather everything on the gathering list.</summary>
     public static Routine GatherList() => new() { Name = "Gathering list", Steps = [new GatherLoop()] };
+    public static Routine CaptureList() => new() { Name = "Capture list", Steps = [new CaptureLoop()] };
 
     /// <summary>Open the workshop agenda so the plugin can read/set the schedule.</summary>
     public static Routine? OpenWorkshop(out string? whyNot)

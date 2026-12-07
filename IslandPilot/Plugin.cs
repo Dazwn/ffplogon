@@ -101,6 +101,11 @@ public sealed class Plugin : IDalamudPlugin
                 Granaries.RefreshCatalog();
             PassiveLearner.Tick(Snapshot.OnIsland);
             AutoSpots.Tick(Snapshot.OnIsland);
+            if (Snapshot.OnIsland)
+            {
+                IslandModes.Tick();
+                Animals.Observe();
+            }
             if (DateTime.Now >= _nextProjectRefresh)
             {
                 Projects = Snapshot.OnIsland ? Construction.All(Snapshot) : new();

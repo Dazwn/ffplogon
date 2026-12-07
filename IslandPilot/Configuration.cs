@@ -89,6 +89,14 @@ public sealed class Configuration : IPluginConfiguration
     public bool GatherStopWhenDone { get; set; } = true;
     /// <summary>Measured average seconds per gather during automated runs (travel + gathering), 0 = not measured yet.</summary>
     public float AvgGatherSeconds { get; set; }
+    /// <summary>Learned mode-menu clicks: "mode:item" -> list of ContextIconMenu callback values (see IslandModes).</summary>
+    public Dictionary<string, List<List<int>>> ModeRecipes { get; set; } = new();
+    /// <summary>Wild animals to catch: BNpcBase id -> how many more to catch.</summary>
+    public Dictionary<uint, int> CaptureList { get; set; } = new();
+    /// <summary>Names of wild animal types we've seen (BNpcBase id -> name).</summary>
+    public Dictionary<uint, string> AnimalNames { get; set; } = new();
+    /// <summary>Where we've seen each wild animal type (BNpcBase id -> last few positions).</summary>
+    public Dictionary<uint, List<System.Numerics.Vector3>> AnimalSightings { get; set; } = new();
     public int GatherTimingSamples { get; set; }
     /// <summary>Object BaseIds that turned out to be gathering nodes (learned from your own gathering).</summary>
     public HashSet<uint> NodeBaseIds { get; set; } = new();

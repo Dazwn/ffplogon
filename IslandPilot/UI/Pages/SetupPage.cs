@@ -45,6 +45,10 @@ internal static class SetupPage
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.Spacing();
+        DrawModes(plugin, s);
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
         ImGui.TextColored(Theme.TextDim, "BUILDING LOCATIONS");
         ImGui.TextWrapped("Found automatically: just walk around your island, or open a building's window yourself once, " +
                           "and Island Pilot remembers where it is. Manual recording below is only a fallback if something is found wrong.");
@@ -84,6 +88,33 @@ internal static class SetupPage
                 Service.Config.Spots.Remove(spot);
                 Service.Config.Save();
             }
+        }
+    }
+
+    private static void DrawModes(Plugin plugin, IslandSnapshot s)
+    {
+        ImGui.TextColored(Theme.TextDim, "ISLAND MODES");
+        ImGui.TextWrapped("Island Pilot switches modes (Gather, Capture with the right tool, ...) by itself. " +
+                          "Modes marked 'learn' haven't been seen yet: switch to them once by hand from the island HUD and the clicks are remembered.");
+        ImGui.TextColored(Theme.Text, $"Current: {IslandModes.Describe(IslandModes.Current)}");
+        foreach (var m in IslandModes.All)
+        {
+            var learned = Service.Config.ModeRecipes.Keys.Where(k => k.StartsWith($"{m.Id}:")).ToList();
+            var known = learned.Count > 0 || m.Id == IslandModes.Gather;
+            if (m.Icon != 0) { Widgets.GameIcon(m.Icon, 20); ImGui.SameLine(); }
+            ImGui.TextUnformatted(m.Name);
+            ImGui.SameLine();
+            Widgets.Pill(known ? "KNOWN" : "LEARN", known ? Theme.Good : Theme.TextDim);
+            foreach (var k in learned.Where(k => !k.EndsWith(":0")))
+            {
+                ImGui.SameLine();
+                var item = uint.Parse(k.Split(':')[1]);
+                Widgets.Pill(IslandItems.ItemName(item), Theme.Accent);
+            }
+            ImGui.SameLine();
+            using (ImRaii.Disabled(!s.OnIsland || plugin.Runner.IsRunning))
+                if (ImGui.SmallButton($"Switch##mode{m.Id}"))
+                    plugin.Runner.Enqueue(new Automation.Routine { Name = $"Switch to {m.Name}", Steps = [new SwitchModeStep(m.Id)] });
         }
     }
 

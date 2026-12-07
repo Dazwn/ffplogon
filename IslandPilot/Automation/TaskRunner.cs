@@ -135,7 +135,14 @@ public sealed class TaskRunner : IDisposable
             return;
         if (GameUi.IsAddonReady("SelectYesno"))
         {
-            Service.Log.Info("Auto-confirming a Yes/No prompt");
+            var text = string.Join(" ", GameUi.Texts("SelectYesno"));
+            if (System.Text.RegularExpressions.Regex.IsMatch(text, "releas|discard|dispos|abandon|let .* go|set .* free|demolish|remove", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            {
+                _lastPrompt = DateTime.Now;
+                Service.Log.Warning($"Not auto-confirming a risky prompt: {text}");
+                return;
+            }
+            Service.Log.Info($"Auto-confirming a Yes/No prompt: {text}");
             GameUi.FireCallback("SelectYesno", 0);
             _lastPrompt = DateTime.Now;
         }
