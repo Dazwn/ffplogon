@@ -272,6 +272,10 @@ internal static class GatheringPage
             sb.AppendLine($"{g.Name}: log area raw {g.MapPixel.X},{g.MapPixel.Y} r{g.MapRadius} -> world {c.X:F0},{c.Y:F0} r{g.WorldRadius:F0} ({d:F0}y from you)");
         }
         sb.AppendLine($"Last route: {VNavmesh.LastRoute}");
+        sb.AppendLine($"vnavmesh movement allowed: {VNavmesh.MovementAllowed}, routes that didn't move us: {VNavmesh.WalksThatDidntMove}, settings: {VNavmesh.SettingsSummary()}");
+        var movers = new[] { "BossMod", "BossModReborn", "Questionable", "AutoDuty", "Lifestream", "TextAdvance", "visland", "Pandora", "RotationSolver", "YesAlready", "Artisan", "GatherbuddyReborn", "GatherBuddy" };
+        var loaded = Service.PluginInterface.InstalledPlugins.Where(p => p.IsLoaded && movers.Any(m => p.InternalName.Contains(m, StringComparison.OrdinalIgnoreCase))).Select(p => p.InternalName);
+        sb.AppendLine($"Other plugins that can move you: {string.Join(", ", loaded)}");
         sb.AppendLine($"Travel: {Automation.Traveller.LastInfo}  rebuilt this visit: {VNavmesh.RebuiltThisVisit}");
         if (player != null)
         {

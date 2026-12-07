@@ -20,6 +20,12 @@ public static class VNavmesh
     private static ICallGateSubscriber<Vector3, bool, float, Vector3?>? _pointOnFloor;
     private static ICallGateSubscriber<Vector3, float, float, Vector3?>? _nearestPoint;
     private static ICallGateSubscriber<bool>? _rebuild;
+    private static ICallGateSubscriber<bool>? _getMovementAllowed;
+    private static ICallGateSubscriber<bool, object>? _setMovementAllowed;
+    private static DateTime _walkStarted;
+    private static Vector3 _walkFrom;
+    private static int _walksThatDidntMove;
+    private static bool _warnedNoWalk;
     private static ICallGateSubscriber<Vector3, Vector3, bool, float, System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>>? _pathfindTol;
 
     // Our own route request: ask vnavmesh for the waypoints, then hand them to its path follower.
@@ -48,6 +54,8 @@ public static class VNavmesh
         _pointOnFloor = pi.GetIpcSubscriber<Vector3, bool, float, Vector3?>("vnavmesh.Query.Mesh.PointOnFloor");
         _nearestPoint = pi.GetIpcSubscriber<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPoint");
         _rebuild = pi.GetIpcSubscriber<bool>("vnavmesh.Nav.Rebuild");
+        _getMovementAllowed = pi.GetIpcSubscriber<bool>("vnavmesh.Path.GetMovementAllowed");
+        _setMovementAllowed = pi.GetIpcSubscriber<bool, object>("vnavmesh.Path.SetMovementAllowed");
         _pathfindTol = pi.GetIpcSubscriber<Vector3, Vector3, bool, float, System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>>("vnavmesh.Nav.PathfindWithTolerance");
         _nearestReachable = pi.GetIpcSubscriber<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPointReachable");
         _pathMoveTo = pi.GetIpcSubscriber<System.Collections.Generic.List<Vector3>, bool, object>("vnavmesh.Path.MoveTo");
@@ -129,7 +137,61 @@ public static class VNavmesh
         Service.Log.Info($"[route] {LastRoute}");
         if (_routeCancelled || wps.Count == 0)
             return;
+        // Another plugin may have switched vnavmesh's movement off; we explicitly want to walk.
+        if (!MovementAllowed)
+        {
+            Service.Log.Warning("[route] vnavmesh movement was switched off (by another plugin?) - switching it back on");
+            Try(() => { _setMovementAllowed!.InvokeAction(true); return true; }, false);
+        }
+        CheckLastWalk();
         Try(() => { _pathMoveTo!.InvokeAction(wps, _routeFly); return true; }, false);
+        _walkStarted = DateTime.Now;
+        _walkFrom = Service.Objects.LocalPlayer?.Position ?? default;
+    }
+
+    public static bool MovementAllowed => Try(() => _getMovementAllowed!.InvokeFunc(), true);
+
+    /// <summary>
+    /// Did the previous route actually move us? If vnavmesh keeps getting routes but the character never moves,
+    /// something is cancelling its walking: tell the player what to check (once).
+    /// </summary>
+    private static void CheckLastWalk()
+    {
+        if (_walkStarted == default || Service.Objects.LocalPlayer is not { } p)
+            return;
+        if (Vector3.Distance(p.Position, _walkFrom) < 0.5f)
+            _walksThatDidntMove++;
+        else
+            _walksThatDidntMove = 0;
+        if (_walksThatDidntMove >= 4 && !_warnedNoWalk)
+        {
+            _warnedNoWalk = true;
+            Service.Chat.PrintError("[Island Pilot] vnavmesh finds routes, but your character never starts walking - something is cancelling its movement. " +
+                                    "Check: (1) BossMod/BossMod Reborn AI or another plugin that moves you is switched off, " +
+                                    "(2) in vnavmesh settings, 'Cancel current path on player movement input' is off (a drifting controller stick counts as input). " +
+                                    "Island Pilot's Diagnostics show what it can see.");
+        }
+    }
+
+    public static int WalksThatDidntMove => _walksThatDidntMove;
+
+    /// <summary>vnavmesh's own settings that can stop walking (read from its config file), for Diagnostics.</summary>
+    public static string SettingsSummary()
+    {
+        try
+        {
+            var dir = Service.PluginInterface.ConfigFile.Directory;
+            var file = dir == null ? null : new System.IO.FileInfo(System.IO.Path.Combine(dir.FullName, "vnavmesh.json"));
+            if (file is not { Exists: true })
+                return "config file not found";
+            var json = Newtonsoft.Json.Linq.JObject.Parse(System.IO.File.ReadAllText(file.FullName));
+            string V(string k) => json.SelectToken($"$..{k}")?.ToString() ?? "?";
+            return $"CancelMoveOnUserInput={V("CancelMoveOnUserInput")}, StopOnStuck={V("StopOnStuck")}, RetryOnStuck={V("RetryOnStuck")}";
+        }
+        catch (Exception e)
+        {
+            return $"couldn't read ({e.Message})";
+        }
     }
 
     /// <summary>Snap a map position (X/Z, height unknown) onto walkable ground. Returns null if there's none nearby.</summary>
