@@ -272,6 +272,11 @@ internal static class GatheringPage
             sb.AppendLine($"{g.Name}: log area raw {g.MapPixel.X},{g.MapPixel.Y} r{g.MapRadius} -> world {c.X:F0},{c.Y:F0} r{g.WorldRadius:F0} ({d:F0}y from you)");
         }
         sb.AppendLine($"Travel: {Automation.Traveller.LastInfo}  rebuilt this visit: {VNavmesh.RebuiltThisVisit}");
+        if (player != null)
+        {
+            var onMap = VNavmesh.NearestReachable(player.Position, 5, 5);
+            sb.AppendLine($"Connected map near you: {(onMap is { } m ? $"{Vector3.Distance(m, player.Position):F1}y away" : "none within 5y")}  following path {VNavmesh.IsFollowingPath}, planning {VNavmesh.IsPathfinding}, route left {VNavmesh.RemainingPath(player.Position)?.ToString("F0") ?? "-"}");
+        }
         sb.AppendLine($"Log-area conversion: {IslandMap.Describe()} (trusted: {IslandMap.Calibrated})");
         sb.AppendLine($"Explored cells this visit: {Explorer.SeenCells}");
         sb.AppendLine($"Learned nodes: {Service.Config.LearnedNodes.Count}, node types: {string.Join(",", Service.Config.NodeBaseIds)}");

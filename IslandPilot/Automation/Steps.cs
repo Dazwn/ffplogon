@@ -242,12 +242,23 @@ public sealed class Traveller
                     OnGaveUp(player.Position);
                     return false;
                 }
+                // Standing on a scrap of map that isn't connected to the rest (routes from here go nowhere)?
+                // Walk straight onto the connected map first.
+                if (_fruitlessRequests == 2 && VNavmesh.NearestReachable(player.Position) is { } onMap
+                    && Vector3.Distance(onMap, player.Position) > 1.5f)
+                {
+                    Service.Log.Info($"Player at {player.Position} is off the connected navmesh; walking straight to {onMap}");
+                    State = "getting back onto the walkable map";
+                    VNavmesh.WalkStraight(onMap);
+                    _lastRequest = DateTime.Now;
+                    return false;
+                }
                 // Stepping stone: a reachable point part of the way there (or to the side), then try again from there.
                 var toward = Vector3.Normalize(new Vector3(destination.X - player.Position.X, 0, destination.Z - player.Position.Z));
                 var angle = (_fruitlessRequests - 2) * 0.9f * (_fruitlessRequests % 2 == 0 ? 1 : -1);
                 var dir = Vector3.Transform(toward, Quaternion.CreateFromAxisAngle(Vector3.UnitY, angle));
                 var step = player.Position + dir * 25;
-                _detour = VNavmesh.GroundAt(step.X, step.Z) ?? step;
+                _detour = VNavmesh.NearestReachable(step, 20, 30) ?? VNavmesh.GroundAt(step.X, step.Z) ?? step;
                 _sampleAt = DateTime.Now;
                 _lastRequest = default;
                 State = "no route found - trying a closer point first";

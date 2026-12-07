@@ -20,6 +20,8 @@ public static class VNavmesh
     private static ICallGateSubscriber<Vector3, bool, float, Vector3?>? _pointOnFloor;
     private static ICallGateSubscriber<Vector3, float, float, Vector3?>? _nearestPoint;
     private static ICallGateSubscriber<bool>? _rebuild;
+    private static ICallGateSubscriber<Vector3, float, float, Vector3?>? _nearestReachable;
+    private static ICallGateSubscriber<System.Collections.Generic.List<Vector3>, bool, object>? _pathMoveTo;
     private static ICallGateSubscriber<System.Collections.Generic.List<Vector3>>? _waypoints;
 
     public static void Init()
@@ -35,6 +37,8 @@ public static class VNavmesh
         _pointOnFloor = pi.GetIpcSubscriber<Vector3, bool, float, Vector3?>("vnavmesh.Query.Mesh.PointOnFloor");
         _nearestPoint = pi.GetIpcSubscriber<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPoint");
         _rebuild = pi.GetIpcSubscriber<bool>("vnavmesh.Nav.Rebuild");
+        _nearestReachable = pi.GetIpcSubscriber<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPointReachable");
+        _pathMoveTo = pi.GetIpcSubscriber<System.Collections.Generic.List<Vector3>, bool, object>("vnavmesh.Path.MoveTo");
         _waypoints = pi.GetIpcSubscriber<System.Collections.Generic.List<Vector3>>("vnavmesh.Path.ListWaypoints");
     }
 
@@ -84,6 +88,14 @@ public static class VNavmesh
     }
 
     public static bool RebuiltThisVisit { get; set; }
+
+    /// <summary>Nearest point that's part of the island's connected walkable map (not an isolated scrap of mesh).</summary>
+    public static Vector3? NearestReachable(Vector3 p, float xz = 15, float y = 10)
+        => Try(() => _nearestReachable!.InvokeFunc(p, xz, y), null);
+
+    /// <summary>Walk straight to these points without route planning (to get off a spot routes can't start from).</summary>
+    public static bool WalkStraight(params Vector3[] points)
+        => Try(() => { _pathMoveTo!.InvokeAction(new System.Collections.Generic.List<Vector3>(points), false); return true; }, false);
 
     public static void Stop() => Try(() => { _stop!.InvokeAction(); return true; }, false);
 
