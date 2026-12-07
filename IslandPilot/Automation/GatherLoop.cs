@@ -36,6 +36,8 @@ public sealed unsafe class GatherLoop : Step
     private bool _exploring; // walking somewhere because no suitable node is visible
     private bool _toKnownSpot; // ...namely to a remembered spot of a matching node type
     private int _exploreLegs;
+    private uint _toArea; // item whose gathering-log area we're walking to
+    private readonly HashSet<uint> _areaVisited = new();
     private const int MaxExploreLegs = 25;
     private DateTime _stateStarted;
     private readonly Traveller _travel = new();
@@ -136,6 +138,7 @@ public sealed unsafe class GatherLoop : Step
         }
 
         _target = best ?? todo[0];
+        _toArea = 0;
         _node = bestNode;
         var name = IslandItems.ItemName(_target.ItemId);
         if (_node != null)
@@ -153,6 +156,28 @@ public sealed unsafe class GatherLoop : Step
             _destination = learned;
             Detail = _baseDetail = $"{name}: heading to a known {name} spot";
         }
+        else if (LogArea(_target.ItemId) is { } area
+                 && Vector2.Distance(new Vector2(player.Position.X, player.Position.Z), area.Center) > area.Radius
+                 && !_areaVisited.Contains(_target.ItemId)
+                 && VNavmesh.GroundAt(area.Center.X, area.Center.Y) is { } areaGround)
+        {
+            // The gathering log says where this grows: go there first.
+            _exploring = true;
+            _toKnownSpot = false;
+            _toArea = _target.ItemId;
+            _destination = areaGround;
+            Detail = _baseDetail = $"{name}: heading to its gathering-log area ({IslandMap.MapText(area.Center)})";
+        }
+        else if (LogArea(_target.ItemId) is { } area2 && _exploreLegs < MaxExploreLegs
+                 && Explorer.NextFrontier(player.Position, area2) is { } inArea)
+        {
+            // In the right area but nothing up in view: look around inside it.
+            _exploring = true;
+            _toKnownSpot = false;
+            _exploreLegs++;
+            _destination = inArea;
+            Detail = _baseDetail = $"{name}: searching its gathering-log area ({_exploreLegs}/{MaxExploreLegs})";
+        }
         else if (_exploreLegs < MaxExploreLegs && Explorer.NextFrontier(player.Position) is { } frontier)
         {
             // Nothing useful in view and no remembered spot: explore toward unseen ground,
@@ -165,9 +190,18 @@ public sealed unsafe class GatherLoop : Step
         }
         else
         {
+            var (known, up) = KnownSpots(_target.ItemId);
+            var spotsHint = known > 0 && known < NodeRespawn.GathersUntilBack
+                ? $" I know {known} spot(s) for it, but nodes only grow back after ~{NodeRespawn.GathersUntilBack} other gathers of the same type, so I need more spots."
+                : "";
+            var hint = spotsHint + (LogArea(_target.ItemId) is { } a
+                ? $" The gathering log says it grows around {IslandMap.MapText(a.Center)} - I put a flag there on your map."
+                : " Gather one by hand where it grows (I learn from that), then press Start again.");
+            if (LogArea(_target.ItemId) is { } fa)
+                IslandMap.Flag(fa.Center);
             Service.Chat.PrintError(_exploreLegs >= MaxExploreLegs
-                ? $"[Island Pilot] Explored for a while but found nothing that gives {name}. Gather one by hand where it grows (I learn from that), then press Start again."
-                : $"[Island Pilot] I've explored everything reachable and found nothing that gives {name}.");
+                ? $"[Island Pilot] Searched for a while but found no {name} node that's up right now.{hint}"
+                : $"[Island Pilot] I've explored everything reachable and found nothing that gives {name}.{hint}");
             _stalls[_target.ItemId] = 99;
             Go(State.Pick);
             return StepResult.Running;
@@ -196,7 +230,7 @@ public sealed unsafe class GatherLoop : Step
 
         // Prefer unknown types inside the gathering-log area (if that estimate is usable).
         var area = IslandItems.Gatherable(itemId);
-        if (area != null && AreaPlausible(area, from))
+        if (area != null && IslandMap.Calibrated)
         {
             var inArea = unknownTypes
                 .Where(o => Vector2.Distance(new Vector2(o.Position.X, o.Position.Z), area.WorldCenter) <= area.WorldRadius + 10)
@@ -208,12 +242,17 @@ public sealed unsafe class GatherLoop : Step
         return unknownTypes.OrderBy(o => Vector3.Distance(o.Position, from)).FirstOrDefault();
     }
 
-    /// <summary>
-    /// The map->world conversion for gathering-log areas isn't verified yet. Only trust it when the
-    /// result lands within a sane distance of the player (the island is a few hundred yalms across).
-    /// </summary>
-    private static bool AreaPlausible(GatherableItem area, Vector3 from)
-        => Vector2.Distance(area.WorldCenter, new Vector2(from.X, from.Z)) < 450;
+    /// <summary>The gathering-log area of an item in world space, once the conversion is trustworthy.</summary>
+    private static (Vector2 Center, float Radius)? LogArea(uint itemId)
+        => IslandMap.Calibrated && IslandItems.Gatherable(itemId) is { } g ? (g.WorldCenter, Math.Max(15, g.WorldRadius)) : null;
+
+    /// <summary>(known spots of node types that give this item, how many of those are up right now)</summary>
+    internal static (int Known, int Up) KnownSpots(uint itemId)
+    {
+        var types = PassiveLearner.TypeGives.Where(kv => kv.Value.Contains(itemId)).Select(kv => kv.Key).ToHashSet();
+        var spots = Service.Config.LearnedNodes.Values.Where(n => types.Contains(PassiveLearner.TypeKey(n.BaseId, n.Name))).ToList();
+        return (spots.Count, spots.Count(n => !NodeRespawn.IsDown(LearnedNode.Key(n.Position))));
+    }
 
     /// <summary>Nearest remembered spot of a node type that gives this item (nodes respawn in place).</summary>
     private Vector3? LearnedPositionFor(uint itemId, Vector3 from)
@@ -227,8 +266,13 @@ public sealed unsafe class GatherLoop : Step
             .FirstOrDefault();
     }
 
+    /// <summary>Gathered and not grown back yet (see NodeRespawn), or briefly skipped (unreachable, just gathered).</summary>
     private bool RecentlyUsed(Vector3 p)
-        => _recentlyUsed.TryGetValue(LearnedNode.Key(p), out var t) && (DateTime.Now - t).TotalSeconds < 120;
+        => NodeRespawn.IsDown(LearnedNode.Key(p))
+           || (_recentlyUsed.TryGetValue(LearnedNode.Key(p), out var t) && (DateTime.Now - t).TotalSeconds < RespawnSeconds);
+
+    /// <summary>How long we leave a gathered node alone (it disappears and grows back after a while).</summary>
+    private const double RespawnSeconds = 120;
 
     // ---------- 2. walk there ----------
 
@@ -247,11 +291,26 @@ public sealed unsafe class GatherLoop : Step
                 Detail = _baseDetail = $"{IslandItems.ItemName(_target.ItemId)}: going to {n.Name}";
                 return StepResult.Running;
             }
-            if (new Vector2(player.Position.X - _destination.X, player.Position.Z - _destination.Z).Length() < 6 || Elapsed > 60)
+            var limit = _toArea != 0 ? 150 : 60;
+            if (new Vector2(player.Position.X - _destination.X, player.Position.Z - _destination.Z).Length() < 6 || Elapsed > limit)
             {
                 VNavmesh.Stop();
+                if (_toArea != 0)
+                {
+                    _areaVisited.Add(_toArea); // arrived; from here on search inside the area
+                    _toArea = 0;
+                    Go(State.Pick);
+                    return StepResult.Running;
+                }
                 if (_toKnownSpot)
-                    _recentlyUsed[LearnedNode.Key(_destination)] = DateTime.Now; // not respawned yet; try other spots
+                {
+                    // Not grown back yet: it'll be back after ~10 other gathers of its type.
+                    var k = LearnedNode.Key(_destination);
+                    if (Service.Config.LearnedNodes.TryGetValue(k, out var ln))
+                        NodeRespawn.SeenMissing(k, PassiveLearner.TypeKey(ln.BaseId, ln.Name));
+                    else
+                        _recentlyUsed[k] = DateTime.Now;
+                }
                 else if (Elapsed > 60)
                     Explorer.MarkFailed(_destination);
                 Go(State.Pick);

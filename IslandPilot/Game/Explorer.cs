@@ -59,9 +59,12 @@ public static class Explorer
     /// Next exploration target: try 16 directions at the edge of our view; pick the reachable one with the most
     /// unseen ground around it, slightly preferring to keep going the way we were going.
     /// </summary>
-    public static Vector3? NextFrontier(Vector3 me)
+    /// <param name="within">Optional area (centre X/Z, radius): only pick frontier points inside it.</param>
+    public static Vector3? NextFrontier(Vector3 me, (System.Numerics.Vector2 Center, float Radius)? within = null)
     {
         var r = ViewRadius(me) * 0.9f;
+        if (within is { } w)
+            r = MathF.Min(r, MathF.Max(15, w.Radius));
         Vector3? best = null;
         var bestScore = 0f;
         for (var i = 0; i < 16; i++)
@@ -71,6 +74,8 @@ public static class Explorer
             var x = me.X + dir.X * r;
             var z = me.Z + dir.Z * r;
             if (Failed.Contains(Cell(x, z)))
+                continue;
+            if (within is { } area && System.Numerics.Vector2.Distance(new(x, z), area.Center) > area.Radius + 5)
                 continue;
             var ground = VNavmesh.GroundAt(x, z);
             if (ground == null)

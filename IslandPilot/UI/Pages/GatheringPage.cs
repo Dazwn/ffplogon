@@ -84,7 +84,7 @@ internal static class GatheringPage
                 ImGui.TableSetupColumn("Material");
                 ImGui.TableSetupColumn("Progress", ImGuiTableColumnFlags.WidthFixed, 170);
                 ImGui.TableSetupColumn("Want", ImGuiTableColumnFlags.WidthFixed, 110);
-                ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, 56);
+                ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, 64);
                 ImGui.TableHeadersRow();
                 GatherTarget? remove = null;
                 foreach (var t in list)
@@ -100,6 +100,15 @@ internal static class GatheringPage
                     if (ImGui.Checkbox("##en", ref en)) { t.Enabled = en; c.Save(); }
                     ImGui.SameLine();
                     ImGui.TextColored(done ? Theme.Good : t.Enabled ? Theme.Text : Theme.TextDim, IslandItems.ItemName(t.ItemId));
+                    var (known, up) = GatherLoop.KnownSpots(t.ItemId);
+                    var area = IslandItems.Gatherable(t.ItemId) is { } g && IslandMap.Calibrated ? g : null;
+                    ImGui.TextColored(Theme.TextDim,
+                        (known == 0 ? "no spots known yet" : $"{known} spot(s) known, {up} up")
+                        + (area != null ? $" · grows around {IslandMap.MapText(area.WorldCenter)}" : ""));
+                    if (ImGui.IsItemHovered())
+                        ImGui.SetTooltip(known < NodeRespawn.GathersUntilBack
+                            ? $"Gathered nodes come back after ~{NodeRespawn.GathersUntilBack} other gathers of the same type.\nWith {NodeRespawn.GathersUntilBack}+ known spots Island Pilot can just cycle through them."
+                            : "Enough spots known: Island Pilot cycles through them as they grow back.");
                     ImGui.TableNextColumn();
                     Widgets.Bar(t.Target == 0 ? 1 : (float)have / t.Target, done ? Theme.Good : Theme.Accent, 100);
                     ImGui.SameLine();
@@ -109,6 +118,12 @@ internal static class GatheringPage
                     ImGui.SetNextItemWidth(100);
                     if (ImGui.InputInt("##t", ref target, 10, 100)) { t.Target = Math.Clamp(target, 0, Granaries.PouchCap); c.Save(); }
                     ImGui.TableNextColumn();
+                    if (IslandItems.Gatherable(t.ItemId) is { } fg && IslandMap.Calibrated)
+                    {
+                        if (Widgets.IconButton("flag", FontAwesomeIcon.MapMarkerAlt, "Put a flag on the map where this grows"))
+                            IslandMap.Flag(fg.WorldCenter);
+                        ImGui.SameLine();
+                    }
                     if (Widgets.IconButton("rm", FontAwesomeIcon.Trash, "Remove"))
                         remove = t;
                 }
@@ -237,6 +252,7 @@ internal static class GatheringPage
             var d = player == null ? 0 : Vector2.Distance(new Vector2(player.Position.X, player.Position.Z), c);
             sb.AppendLine($"{g.Name}: log area raw {g.MapPixel.X},{g.MapPixel.Y} r{g.MapRadius} -> world {c.X:F0},{c.Y:F0} r{g.WorldRadius:F0} ({d:F0}y from you)");
         }
+        sb.AppendLine($"Log-area conversion: {IslandMap.Describe()} (trusted: {IslandMap.Calibrated})");
         sb.AppendLine($"Explored cells this visit: {Explorer.SeenCells}");
         sb.AppendLine($"Learned nodes: {Service.Config.LearnedNodes.Count}, node types: {string.Join(",", Service.Config.NodeBaseIds)}");
         foreach (var n in Service.Config.LearnedNodes.Values.Take(5))
