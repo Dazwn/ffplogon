@@ -61,6 +61,13 @@ public sealed class Traveller
     private float _windowDist;
     private DateTime _windowAt;
 
+    // Requests that didn't get us anywhere (vnavmesh found no route): try stepping stones, then give up.
+    private int _fruitlessRequests;
+    private Vector3 _requestPos;
+
+    /// <summary>Last travel goal and state, for the Diagnostics panel.</summary>
+    public static string LastInfo { get; private set; } = "";
+
     // Places where we gave up; two near each other means vnavmesh's map is wrong there.
     private static readonly List<Vector3> StuckSpots = new();
 
@@ -88,6 +95,7 @@ public sealed class Traveller
         _detour = null;
         _sampleAt = default;
         _windowAt = default;
+        _fruitlessRequests = 0;
         _pathIsFly = false;
         _lastDive = default;
         _diveTries = 0;
@@ -212,8 +220,40 @@ public sealed class Traveller
                 return true;
             }
         }
+        LastInfo = $"to {destination.X:F0},{destination.Y:F0},{destination.Z:F0} ({dist:F0}y) from {player.Position.X:F0},{player.Position.Y:F0},{player.Position.Z:F0}: {State}, no-route tries {_fruitlessRequests}";
         if ((DateTime.Now - _lastRequest).TotalSeconds > 2)
         {
+            // Did the previous request get us anywhere? If not, vnavmesh had no route from here to there.
+            if (_requests > 0)
+            {
+                if (Vector3.Distance(player.Position, _requestPos) < 2)
+                    _fruitlessRequests++;
+                else
+                    _fruitlessRequests = 0;
+            }
+            _requestPos = player.Position;
+            if (_fruitlessRequests >= 2)
+            {
+                if (_fruitlessRequests >= 6)
+                {
+                    State = "no route to there - picking something else";
+                    Service.Log.Warning($"No route from {player.Position} to {destination}");
+                    Stuck = true;
+                    OnGaveUp(player.Position);
+                    return false;
+                }
+                // Stepping stone: a reachable point part of the way there (or to the side), then try again from there.
+                var toward = Vector3.Normalize(new Vector3(destination.X - player.Position.X, 0, destination.Z - player.Position.Z));
+                var angle = (_fruitlessRequests - 2) * 0.9f * (_fruitlessRequests % 2 == 0 ? 1 : -1);
+                var dir = Vector3.Transform(toward, Quaternion.CreateFromAxisAngle(Vector3.UnitY, angle));
+                var step = player.Position + dir * 25;
+                _detour = VNavmesh.GroundAt(step.X, step.Z) ?? step;
+                _sampleAt = DateTime.Now;
+                _lastRequest = default;
+                State = "no route found - trying a closer point first";
+                Service.Log.Info($"No route to {destination}; stepping stone {_detour}");
+                return false;
+            }
             _lastRequest = DateTime.Now;
             _requests++;
             _pathIsFly = wantFly;
