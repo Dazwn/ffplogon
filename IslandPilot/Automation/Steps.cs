@@ -56,6 +56,14 @@ public sealed class Traveller
     private Vector3? _detour;
     private static readonly Random Rng = new();
 
+    // Second stuck check: sliding along a wall still "moves", but never gets closer.
+    private Vector3 _windowPos;
+    private float _windowDist;
+    private DateTime _windowAt;
+
+    // Places where we gave up; two near each other means vnavmesh's map is wrong there.
+    private static readonly List<Vector3> StuckSpots = new();
+
     // Water: walk/swim on the surface to above the target, dive, then use a 3D path underwater.
     private bool _pathIsFly;
     private DateTime _lastDive;
@@ -79,6 +87,7 @@ public sealed class Traveller
         _stuckLevel = 0;
         _detour = null;
         _sampleAt = default;
+        _windowAt = default;
         _pathIsFly = false;
         _lastDive = default;
         _diveTries = 0;
@@ -179,6 +188,7 @@ public sealed class Traveller
             _failedRequests = 0;
             _idleSince = default;
             CheckProgress(player.Position);
+            CheckGettingCloser(player.Position, dist);
             return false;
         }
         // vnavmesh stopped on its own. If we already asked and we're close, that's as near as we can get.
@@ -259,6 +269,43 @@ public sealed class Traveller
         return null;
     }
 
+    /// <summary>Over 8 seconds we must get at least 3 yalms closer, or move somewhere else entirely.</summary>
+    private void CheckGettingCloser(Vector3 pos, float dist)
+    {
+        if (_windowAt == default || Vector3.Distance(pos, _windowPos) > 10 || dist < _windowDist - 3)
+        {
+            _windowPos = pos;
+            _windowDist = dist;
+            _windowAt = DateTime.Now;
+            return;
+        }
+        if ((DateTime.Now - _windowAt).TotalSeconds < 8 || Game.PlayerActions.IsBusy)
+            return;
+        Service.Log.Info($"Not getting closer to the destination at {pos} (sliding along a wall?)");
+        _windowAt = DateTime.Now;
+        _windowPos = pos;
+        _windowDist = dist;
+        // Treat it like being stuck: escalate (jump, re-plan, step aside, give up).
+        _sampleAt = DateTime.Now.AddSeconds(-10);
+        _samplePos = pos;
+        CheckProgress(pos);
+    }
+
+    private static void OnGaveUp(Vector3 pos)
+    {
+        StuckSpots.Add(pos);
+        if (StuckSpots.Count > 10)
+            StuckSpots.RemoveAt(0);
+        var repeats = StuckSpots.Count(p => Vector3.Distance(p, pos) < 40);
+        if (repeats >= 2 && !VNavmesh.RebuiltThisVisit)
+        {
+            Service.Chat.Print("[Island Pilot] I keep getting stuck around here - vnavmesh's map of your island looks out of date " +
+                               "(new buildings?). Rebuilding it now; this takes about a minute, then I'll carry on.");
+            VNavmesh.Rebuild();
+            StuckSpots.Clear();
+        }
+    }
+
     private void ResetSample(Vector3 pos)
     {
         _samplePos = pos;
@@ -314,6 +361,7 @@ public sealed class Traveller
                 State = "stuck - giving up on this spot";
                 VNavmesh.Stop();
                 Stuck = true;
+                OnGaveUp(pos);
                 break;
         }
         ResetSample(pos);

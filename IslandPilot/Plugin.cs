@@ -125,6 +125,7 @@ public sealed class Plugin : IDalamudPlugin
         {
             Runner.Stop();
             Explorer.Reset();
+                VNavmesh.RebuiltThisVisit = false;
         }
         _wasOnIsland = Snapshot.OnIsland;
     }

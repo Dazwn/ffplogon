@@ -39,8 +39,18 @@ internal static class SetupPage
             ImGui.Spacing();
         }
         if (VNavmesh.IsInstalled && s.OnIsland)
+        {
             ImGui.TextColored(VNavmesh.IsReady ? Theme.Good : Theme.Warn,
                 VNavmesh.IsReady ? "Navmesh for the island is ready." : $"Building navmesh... {VNavmesh.BuildProgress:P0}");
+            ImGui.SameLine();
+            using (ImRaii.Disabled(!VNavmesh.IsReady))
+                if (ImGui.SmallButton("Rebuild island map"))
+                    VNavmesh.Rebuild();
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip("vnavmesh keeps a saved map of your island for walking. After building or moving things it can be out of date\n" +
+                                 "and walk you into walls. This rebuilds it from what's there now (about a minute).\n" +
+                                 "Island Pilot also does this by itself if it keeps getting stuck in the same place.");
+        }
 
         ImGui.Spacing();
         ImGui.Separator();

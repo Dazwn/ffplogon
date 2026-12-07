@@ -19,6 +19,7 @@ public static class VNavmesh
     private static ICallGateSubscriber<object>? _stop;
     private static ICallGateSubscriber<Vector3, bool, float, Vector3?>? _pointOnFloor;
     private static ICallGateSubscriber<Vector3, float, float, Vector3?>? _nearestPoint;
+    private static ICallGateSubscriber<bool>? _rebuild;
 
     public static void Init()
     {
@@ -32,6 +33,7 @@ public static class VNavmesh
         _stop = pi.GetIpcSubscriber<object>("vnavmesh.Path.Stop");
         _pointOnFloor = pi.GetIpcSubscriber<Vector3, bool, float, Vector3?>("vnavmesh.Query.Mesh.PointOnFloor");
         _nearestPoint = pi.GetIpcSubscriber<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPoint");
+        _rebuild = pi.GetIpcSubscriber<bool>("vnavmesh.Nav.Rebuild");
     }
 
     public static bool IsInstalled => Dependencies.IsLoaded("vnavmesh");
@@ -51,6 +53,18 @@ public static class VNavmesh
     public static Vector3? GroundAt(float x, float z)
         => Try(() => _pointOnFloor!.InvokeFunc(new Vector3(x, 1024, z), false, 10f), null)
            ?? Try(() => _nearestPoint!.InvokeFunc(new Vector3(x, 0, z), 15f, 200f), null);
+
+    /// <summary>
+    /// Throw away vnavmesh's cached island map and build it again from what's there now
+    /// (your buildings change the island, and an old map walks you into new walls). Takes about a minute.
+    /// </summary>
+    public static bool Rebuild()
+    {
+        RebuiltThisVisit = true;
+        return Try(() => _rebuild!.InvokeFunc(), false);
+    }
+
+    public static bool RebuiltThisVisit { get; set; }
 
     public static void Stop() => Try(() => { _stop!.InvokeAction(); return true; }, false);
 
