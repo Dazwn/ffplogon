@@ -15,6 +15,7 @@ public static class Explorer
     private const float CellSize = 25f;
     private static readonly HashSet<(int, int)> Seen = new();
     private static readonly HashSet<(int, int)> Failed = new(); // unreachable spots
+    private static readonly Dictionary<(int, int), bool> Land = new(); // cell -> has walkable land (cached navmesh query)
     private static DateTime _lastMark;
     private static Vector3 _lastHeading;
 
@@ -24,6 +25,7 @@ public static class Explorer
     {
         Seen.Clear();
         Failed.Clear();
+        Land.Clear();
     }
 
     private static (int, int) Cell(float x, float z) => ((int)MathF.Floor(x / CellSize), (int)MathF.Floor(z / CellSize));
@@ -55,6 +57,21 @@ public static class Explorer
 
     public static void MarkFailed(Vector3 p) => Failed.Add(Cell(p.X, p.Z));
 
+    /// <summary>Is there land (not sea, not off-map) in this cell? Asked once per cell, then cached.</summary>
+    private static bool IsLand((int X, int Z) c)
+    {
+        if (Land.TryGetValue(c, out var land))
+            return land;
+        if (!VNavmesh.IsReady)
+            return true; // can't tell yet; don't cache a wrong answer
+        var x = (c.X + 0.5f) * CellSize;
+        var z = (c.Z + 0.5f) * CellSize;
+        var g = VNavmesh.GroundAt(x, z);
+        land = g is { } p && p.Y >= -0.5f && new Vector2(p.X - x, p.Z - z).Length() <= CellSize;
+        Land[c] = land;
+        return land;
+    }
+
     /// <summary>
     /// Next exploration target: try 16 directions at the edge of our view; pick the reachable one with the most
     /// unseen ground around it, slightly preferring to keep going the way we were going.
@@ -79,7 +96,14 @@ public static class Explorer
                 continue;
             var ground = VNavmesh.GroundAt(x, z);
             if (ground == null)
-                continue; // sea / off the island
+                continue; // off the island
+            // Only explore on land: the island's sea surface is at height 0, so ground below it is the sea floor
+            // (the map edge is open sea with an invisible wall). Also reject points that snapped somewhere else.
+            if (ground.Value.Y < -0.5f || new System.Numerics.Vector2(ground.Value.X - x, ground.Value.Z - z).Length() > 10)
+            {
+                Failed.Add(Cell(x, z));
+                continue;
+            }
             var unseen = UnseenAround(ground.Value, r * 0.6f);
             if (unseen == 0)
                 continue;
@@ -102,7 +126,7 @@ public static class Explorer
         var n = 0;
         for (var dx = -cr; dx <= cr; dx++)
         for (var dz = -cr; dz <= cr; dz++)
-            if (!Seen.Contains((cx + dx, cz + dz)))
+            if (!Seen.Contains((cx + dx, cz + dz)) && IsLand((cx + dx, cz + dz)))
                 n++;
         return n;
     }
