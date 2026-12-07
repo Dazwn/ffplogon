@@ -90,6 +90,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnFrameworkUpdate(Dalamud.Plugin.Services.IFramework framework)
     {
+        VNavmesh.Update();
         if (DateTime.Now < _nextRefresh)
             return;
         _nextRefresh = DateTime.Now.AddSeconds(0.5);

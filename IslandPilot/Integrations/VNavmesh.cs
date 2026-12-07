@@ -20,6 +20,17 @@ public static class VNavmesh
     private static ICallGateSubscriber<Vector3, bool, float, Vector3?>? _pointOnFloor;
     private static ICallGateSubscriber<Vector3, float, float, Vector3?>? _nearestPoint;
     private static ICallGateSubscriber<bool>? _rebuild;
+    private static ICallGateSubscriber<Vector3, Vector3, bool, float, System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>>? _pathfindTol;
+
+    // Our own route request: ask vnavmesh for the waypoints, then hand them to its path follower.
+    private static System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>? _routeTask;
+    private static bool _routeFly;
+    private static bool _routeCancelled;
+    private static DateTime _routeAsked;
+    /// <summary>What happened to the last route request (for Diagnostics).</summary>
+    public static string LastRoute { get; private set; } = "none yet";
+    /// <summary>The last finished route request came back with no waypoints.</summary>
+    public static bool LastRouteEmpty { get; private set; }
     private static ICallGateSubscriber<Vector3, float, float, Vector3?>? _nearestReachable;
     private static ICallGateSubscriber<System.Collections.Generic.List<Vector3>, bool, object>? _pathMoveTo;
     private static ICallGateSubscriber<System.Collections.Generic.List<Vector3>>? _waypoints;
@@ -37,6 +48,7 @@ public static class VNavmesh
         _pointOnFloor = pi.GetIpcSubscriber<Vector3, bool, float, Vector3?>("vnavmesh.Query.Mesh.PointOnFloor");
         _nearestPoint = pi.GetIpcSubscriber<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPoint");
         _rebuild = pi.GetIpcSubscriber<bool>("vnavmesh.Nav.Rebuild");
+        _pathfindTol = pi.GetIpcSubscriber<Vector3, Vector3, bool, float, System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>>("vnavmesh.Nav.PathfindWithTolerance");
         _nearestReachable = pi.GetIpcSubscriber<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPointReachable");
         _pathMoveTo = pi.GetIpcSubscriber<System.Collections.Generic.List<Vector3>, bool, object>("vnavmesh.Path.MoveTo");
         _waypoints = pi.GetIpcSubscriber<System.Collections.Generic.List<Vector3>>("vnavmesh.Path.ListWaypoints");
@@ -47,7 +59,7 @@ public static class VNavmesh
     public static bool IsReady => Try(() => _isReady!.InvokeFunc(), false);
     public static float BuildProgress => Try(() => _buildProgress!.InvokeFunc(), 0f);
     /// <summary>Still calculating a route (not moving yet).</summary>
-    public static bool IsPathfinding => Try(() => _pathfindInProgress!.InvokeFunc(), false);
+    public static bool IsPathfinding => _routeTask != null || Try(() => _pathfindInProgress!.InvokeFunc(), false);
     /// <summary>Actually walking a route.</summary>
     public static bool IsFollowingPath => Try(() => _pathIsRunning!.InvokeFunc(), false);
 
@@ -63,14 +75,62 @@ public static class VNavmesh
         return len;
     }
 
-    public static bool IsBusy => Try(() => _pathfindInProgress!.InvokeFunc() || _pathIsRunning!.InvokeFunc(), false);
+    public static bool IsBusy => _routeTask != null || Try(() => _pathfindInProgress!.InvokeFunc() || _pathIsRunning!.InvokeFunc(), false);
 
     /// <param name="fly">3D path through the air/water volume; on the island that's what we use while diving.</param>
-    public static bool MoveTo(Vector3 destination, bool fly = false) => Try(() => _pathfindAndMoveTo!.InvokeFunc(destination, fly), false);
+    public static bool MoveTo(Vector3 destination, bool fly = false) => RequestRoute(destination, 0, fly);
 
     /// <summary>Walk until within <paramref name="range"/> of the destination (works for targets inside obstacles, like trees).</summary>
-    public static bool MoveCloseTo(Vector3 destination, float range, bool fly = false)
-        => Try(() => _pathfindAndMoveCloseTo!.InvokeFunc(destination, fly, range), false) || MoveTo(destination, fly);
+    public static bool MoveCloseTo(Vector3 destination, float range, bool fly = false) => RequestRoute(destination, range, fly);
+
+    /// <summary>Ask vnavmesh for a route; once it's ready (see Update) we hand it to the path follower.</summary>
+    private static bool RequestRoute(Vector3 destination, float range, bool fly)
+    {
+        if (_routeTask != null || Service.Objects.LocalPlayer is not { } player)
+            return false;
+        var from = player.Position;
+        var task = Try(() => _pathfindTol!.InvokeFunc(from, destination, fly, range), null);
+        if (task == null)
+        {
+            // Older vnavmesh without this call: let it plan and walk by itself.
+            return range > 0
+                ? Try(() => _pathfindAndMoveCloseTo!.InvokeFunc(destination, fly, range), false)
+                : Try(() => _pathfindAndMoveTo!.InvokeFunc(destination, fly), false);
+        }
+        _routeTask = task;
+        _routeFly = fly;
+        _routeCancelled = false;
+        _routeAsked = DateTime.Now;
+        LastRoute = $"asked {from.X:F0},{from.Y:F0},{from.Z:F0} -> {destination.X:F0},{destination.Y:F0},{destination.Z:F0}";
+        return true;
+    }
+
+    /// <summary>Call every frame: starts walking once a requested route has been calculated.</summary>
+    public static void Update()
+    {
+        if (_routeTask is not { IsCompleted: true } t)
+            return;
+        _routeTask = null;
+        var secs = (DateTime.Now - _routeAsked).TotalSeconds;
+        if (t.IsFaulted || t.IsCanceled)
+        {
+            LastRoute += $" -> failed after {secs:F1}s ({t.Exception?.GetBaseException().Message ?? "cancelled"})";
+            LastRouteEmpty = true;
+            Service.Log.Warning($"[route] {LastRoute}");
+            return;
+        }
+        var wps = t.Result ?? new();
+        LastRouteEmpty = wps.Count == 0;
+        var len = 0f;
+        for (var i = 1; i < wps.Count; i++)
+            len += Vector3.Distance(wps[i - 1], wps[i]);
+        var end = wps.Count > 0 ? wps[^1] : default;
+        LastRoute += $" -> {wps.Count} waypoints, {len:F0}y long, ends {end.X:F0},{end.Y:F0},{end.Z:F0} ({secs:F1}s)";
+        Service.Log.Info($"[route] {LastRoute}");
+        if (_routeCancelled || wps.Count == 0)
+            return;
+        Try(() => { _pathMoveTo!.InvokeAction(wps, _routeFly); return true; }, false);
+    }
 
     /// <summary>Snap a map position (X/Z, height unknown) onto walkable ground. Returns null if there's none nearby.</summary>
     public static Vector3? GroundAt(float x, float z)
@@ -97,7 +157,13 @@ public static class VNavmesh
     public static bool WalkStraight(params Vector3[] points)
         => Try(() => { _pathMoveTo!.InvokeAction(new System.Collections.Generic.List<Vector3>(points), false); return true; }, false);
 
-    public static void Stop() => Try(() => { _stop!.InvokeAction(); return true; }, false);
+    public static void Stop()
+    {
+        if (_routeTask != null)
+            _routeCancelled = true; // let it finish, but don't walk it
+        _routeTask = _routeCancelled ? _routeTask : null;
+        Try(() => { _stop!.InvokeAction(); return true; }, false);
+    }
 
     private static T Try<T>(Func<T> f, T fallback)
     {
