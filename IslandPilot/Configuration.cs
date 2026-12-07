@@ -87,6 +87,9 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Every gathering node we've used, keyed by rounded position. Learned automatically while gathering.</summary>
     public Dictionary<string, LearnedNode> LearnedNodes { get; set; } = new();
     public bool GatherStopWhenDone { get; set; } = true;
+    /// <summary>Measured average seconds per gather during automated runs (travel + gathering), 0 = not measured yet.</summary>
+    public float AvgGatherSeconds { get; set; }
+    public int GatherTimingSamples { get; set; }
     /// <summary>Object BaseIds that turned out to be gathering nodes (learned from your own gathering).</summary>
     public HashSet<uint> NodeBaseIds { get; set; } = new();
 

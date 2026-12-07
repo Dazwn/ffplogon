@@ -42,6 +42,20 @@ internal static class GatheringPage
             ImGui.SameLine();
             ImGui.TextColored(Theme.Accent, plugin.Runner.Status);
         }
+        if (GatherEstimate.Summary() is { Length: > 0 } eta)
+        {
+            Widgets.Icon(FontAwesomeIcon.Clock, Theme.Accent);
+            ImGui.SameLine();
+            ImGui.TextColored(Theme.Text, eta);
+            if (ImGui.IsItemHovered())
+            {
+                var e = GatherEstimate.Estimate();
+                ImGui.SetTooltip(string.Join("\n", e.Items.Select(i =>
+                    $"{IslandItems.ItemName(i.ItemId)}: {i.Remaining} more, ~{i.PerGather:F1} per gather -> {i.Gathers} gathers, {i.KnownSpots} spot(s) known"))
+                    + $"\n\nNodes grow back after {NodeRespawn.GathersUntilBack} gathers, so items with few known spots need extra gathers in between."
+                    + "\nThe time per gather is measured from your own runs and gets more accurate over time.");
+            }
+        }
         ImGui.Spacing();
 
         // --- add item ---
@@ -113,6 +127,11 @@ internal static class GatheringPage
                     Widgets.Bar(t.Target == 0 ? 1 : (float)have / t.Target, done ? Theme.Good : Theme.Accent, 100);
                     ImGui.SameLine();
                     ImGui.TextColored(Theme.TextDim, $"{have}/{t.Target}");
+                    if (!done && known > 0)
+                    {
+                        var gathers = (int)Math.Ceiling((Math.Min(t.Target, Granaries.PouchCap) - have) / GatherEstimate.PerGather(t.ItemId));
+                        ImGui.TextColored(Theme.TextDim, $"~{gathers} gathers");
+                    }
                     ImGui.TableNextColumn();
                     var target = t.Target;
                     ImGui.SetNextItemWidth(100);

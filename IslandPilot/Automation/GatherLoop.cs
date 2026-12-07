@@ -507,6 +507,7 @@ public sealed unsafe class GatherLoop : Step
             if (gains.Count > 0)
             {
                 PassiveLearner.Record(_node, gains);
+                GatherEstimate.OnAutoGather();
                 if (_target != null && gains.Any(g => g.Id == _target.ItemId))
                 {
                     _stalls.Remove(_target.ItemId);

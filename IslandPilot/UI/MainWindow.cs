@@ -247,6 +247,11 @@ public sealed class MainWindow : Window
             Widgets.Icon(FontAwesomeIcon.Robot, Theme.Accent with { W = pulse });
             ImGui.SameLine();
             ImGui.TextColored(Theme.Text, $"{runner.CurrentRoutine}: {runner.Status}");
+            if (runner.CurrentRoutine == "Gathering list" && Game.GatherEstimate.Estimate() is { Gathers: > 0 } eta)
+            {
+                ImGui.SameLine();
+                ImGui.TextColored(Theme.TextDim, $"  ·  ~{Game.GatherEstimate.Format(eta.Time)} left");
+            }
             ImGui.SameLine();
             Widgets.Bar(runner.Progress, Theme.Accent, 140, 6);
         }
