@@ -59,6 +59,9 @@ public sealed class Traveller
     // Water: walk/swim on the surface to above the target, dive, then use a 3D path underwater.
     private bool _pathIsFly;
     private DateTime _lastDive;
+    private int _diveTries;
+    private Vector3 _diveSpot;
+    private int _failedDiveSpots;
 
     /// <summary>True once every unstuck trick failed; the caller should pick another destination.</summary>
     public bool Stuck { get; private set; }
@@ -78,6 +81,8 @@ public sealed class Traveller
         _sampleAt = default;
         _pathIsFly = false;
         _lastDive = default;
+        _diveTries = 0;
+        _failedDiveSpots = 0;
         Stuck = false;
         State = "";
     }
@@ -113,16 +118,16 @@ public sealed class Traveller
         // Long trip and not mounted: stop, mount, then continue.
         var underwater = Game.PlayerActions.IsUnderwater(destination);
         var flat = Vector2.Distance(new(player.Position.X, player.Position.Z), new(destination.X, destination.Z));
-        var wantFly = Game.PlayerActions.IsDiving || (underwater && Game.PlayerActions.IsSwimming);
+        // 3D path only while actually diving; on the surface we swim along a normal path.
+        var wantFly = Game.PlayerActions.IsDiving;
 
-        // Swimming above an underwater target: dive.
-        if (underwater && Game.PlayerActions.IsSwimming && !Game.PlayerActions.IsDiving && flat < 40
-            && (DateTime.Now - _lastDive).TotalSeconds > 1.5)
+        if (underwater && !Game.PlayerActions.IsDiving)
         {
-            _lastDive = DateTime.Now;
-            State = "diving";
-            Game.PlayerActions.Jump(); // the jump button dives while swimming
+            var r = TryDive(player.Position, flat, dist, closeEnough);
+            if (r != null)
+                return r.Value;
         }
+
         // Switched between surface and diving: the current path is for the wrong mode, plan again.
         if (VNavmesh.IsBusy && wantFly != _pathIsFly)
         {
@@ -181,7 +186,7 @@ public sealed class Traveller
         {
             if (_idleSince == default)
                 _idleSince = DateTime.Now;
-            if (dist <= closeEnough && (DateTime.Now - _idleSince).TotalSeconds > 0.5 && !(underwater && !Game.PlayerActions.IsDiving))
+            if (dist <= closeEnough && (DateTime.Now - _idleSince).TotalSeconds > 0.5)
             {
                 State = "arrived (as close as possible)";
                 return true;
@@ -202,6 +207,56 @@ public sealed class Traveller
                 State = $"vnavmesh can't find a path ({dist:F0}y away)";
         }
         return false;
+    }
+
+    /// <summary>
+    /// Underwater target, not diving yet. Dive once we're swimming close to above it; if the water is too shallow
+    /// to dive (the jump does nothing), stop trying there and swim on. Returns a result to hand back, or null to keep travelling.
+    /// </summary>
+    private bool? TryDive(Vector3 pos, float flat, float dist, float closeEnough)
+    {
+        if (!Game.PlayerActions.IsSwimming || flat > 12)
+            return null;
+        // Already failed to dive right here: only try again after swimming a few yalms further.
+        if (_diveTries >= 2 && Vector3.Distance(pos, _diveSpot) < 4)
+        {
+            if (!VNavmesh.IsBusy && (DateTime.Now - _lastDive).TotalSeconds > 2)
+            {
+                // Nowhere left to go and still can't dive: maybe it's reachable from the surface, otherwise skip it.
+                if (dist <= closeEnough + 3)
+                {
+                    State = "arrived (can't dive here, trying from the surface)";
+                    return true;
+                }
+                State = "water too shallow to dive - skipping this node";
+                VNavmesh.Stop();
+                Stuck = true;
+                return false;
+            }
+            State = "too shallow to dive here, swimming on";
+            return null;
+        }
+        if (_diveTries >= 2)
+        {
+            _diveTries = 0; // moved on, new spot
+            if (++_failedDiveSpots >= 3)
+            {
+                State = "couldn't find deep enough water - skipping this node";
+                VNavmesh.Stop();
+                Stuck = true;
+                return false;
+            }
+        }
+        if ((DateTime.Now - _lastDive).TotalSeconds < 2)
+            return null;
+        if (_diveTries == 0)
+            _diveSpot = pos;
+        _diveTries++;
+        _lastDive = DateTime.Now;
+        State = "diving";
+        Service.Log.Info($"Dive attempt {_diveTries} at {pos} ({flat:F1}y from above the node)");
+        Game.GameKeys.PressDescend(); // the "Descend" binding (Ctrl+Space by default) dives in deep enough water
+        return null;
     }
 
     private void ResetSample(Vector3 pos)
@@ -230,8 +285,8 @@ public sealed class Traveller
         // No real progress for 2 seconds while "moving": we're stuck.
         _stuckLevel++;
         Service.Log.Info($"Stuck at {pos} (level {_stuckLevel})");
-        if (Game.PlayerActions.IsDiving && _stuckLevel <= 2)
-            _stuckLevel = 3; // can't jump underwater, go straight to swimming around the obstacle
+        if (Game.PlayerActions.InWater && _stuckLevel <= 2)
+            _stuckLevel = 3; // jumping doesn't help in water, go straight to swimming around the obstacle
         switch (_stuckLevel)
         {
             case 1:
