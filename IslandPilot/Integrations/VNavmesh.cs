@@ -20,6 +20,12 @@ public static class VNavmesh
     private static ICallGateSubscriber<Vector3, bool, float, Vector3?>? _pointOnFloor;
     private static ICallGateSubscriber<Vector3, float, float, Vector3?>? _nearestPoint;
     private static ICallGateSubscriber<bool>? _rebuild;
+    private static ICallGateSubscriber<float>? _getTolerance;
+    private static ICallGateSubscriber<float, object>? _setTolerance;
+    /// <summary>vnavmesh's default "waypoint reached" distance.</summary>
+    private const float DefaultTolerance = 0.25f;
+    /// <summary>The tolerance we found (and fixed) before our last walk, for Diagnostics.</summary>
+    public static float? FoundTolerance { get; private set; }
     private static ICallGateSubscriber<bool>? _getMovementAllowed;
     private static ICallGateSubscriber<bool, object>? _setMovementAllowed;
     private static DateTime _walkStarted;
@@ -55,6 +61,8 @@ public static class VNavmesh
         _nearestPoint = pi.GetIpcSubscriber<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPoint");
         _rebuild = pi.GetIpcSubscriber<bool>("vnavmesh.Nav.Rebuild");
         _getMovementAllowed = pi.GetIpcSubscriber<bool>("vnavmesh.Path.GetMovementAllowed");
+        _getTolerance = pi.GetIpcSubscriber<float>("vnavmesh.Path.GetTolerance");
+        _setTolerance = pi.GetIpcSubscriber<float, object>("vnavmesh.Path.SetTolerance");
         _setMovementAllowed = pi.GetIpcSubscriber<bool, object>("vnavmesh.Path.SetMovementAllowed");
         _pathfindTol = pi.GetIpcSubscriber<Vector3, Vector3, bool, float, System.Threading.Tasks.Task<System.Collections.Generic.List<Vector3>>>("vnavmesh.Nav.PathfindWithTolerance");
         _nearestReachable = pi.GetIpcSubscriber<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPointReachable");
@@ -142,6 +150,15 @@ public static class VNavmesh
         {
             Service.Log.Warning("[route] vnavmesh movement was switched off (by another plugin?) - switching it back on");
             Try(() => { _setMovementAllowed!.InvokeAction(true); return true; }, false);
+        }
+        // vnavmesh's "waypoint reached" distance is shared by every plugin; another plugin may have left it
+        // large, which makes every waypoint count as reached instantly (route ends, character never moves).
+        var tol = Try(() => _getTolerance!.InvokeFunc(), DefaultTolerance);
+        FoundTolerance = tol;
+        if (tol > 2f)
+        {
+            Service.Log.Warning($"[route] vnavmesh waypoint tolerance was {tol} (set by another plugin?) - resetting to {DefaultTolerance}");
+            Try(() => { _setTolerance!.InvokeAction(DefaultTolerance); return true; }, false);
         }
         CheckLastWalk();
         Try(() => { _pathMoveTo!.InvokeAction(wps, _routeFly); return true; }, false);
