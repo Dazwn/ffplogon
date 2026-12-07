@@ -201,6 +201,21 @@ public sealed unsafe class CaptureLoop : Step
             Service.Chat.PrintError("[Island Pilot] I can't find the Capture mode in the game data.");
             return StepResult.Failed;
         }
+        if (!Service.Config.AutoSwitchModes)
+        {
+            if (ModeGate.Ready(CaptureMode, $"Capture mode with the {Animals.ToolName(_type)}"))
+            {
+                _attempts = 0;
+                _pastureBefore = Animals.PastureUsed;
+                Go(State.Capture);
+            }
+            else
+            {
+                Detail = $"Catching {_type.Name}: waiting for you to switch to Capture mode ({Animals.ToolName(_type)})";
+                _stateStarted = DateTime.Now;
+            }
+            return StepResult.Running;
+        }
         var r = _modeStep!.Tick();
         if (r == StepResult.Failed || Elapsed > _modeStep.Timeout)
             return StepResult.Failed; // SwitchModeStep already told the player how to teach it

@@ -46,6 +46,10 @@ internal static class SettingsPage
             ImGui.SetNextItemWidth(220);
             if (ImGui.SliderFloat("Mount when farther than (yalms)", ref md, 10, 150, "%.0f")) { c.MountDistance = md; changed = true; }
         }
+        var modes = c.AutoSwitchModes;
+        if (ImGui.Checkbox("Switch island modes for me (experimental)", ref modes)) { c.AutoSwitchModes = modes; changed = true; }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Off: when a mode is needed (Gather, Capture...), Island Pilot asks you to pick it and waits.\nOn: it clicks the island mode menu itself.");
         var answer = c.AutoAnswerPrompts;
         if (ImGui.Checkbox("Answer game menus and Yes/No prompts automatically while automating", ref answer)) { c.AutoAnswerPrompts = answer; changed = true; }
 

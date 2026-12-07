@@ -94,9 +94,13 @@ internal static class SetupPage
     private static void DrawModes(Plugin plugin, IslandSnapshot s)
     {
         ImGui.TextColored(Theme.TextDim, "ISLAND MODES");
-        ImGui.TextWrapped("Island Pilot switches modes (Gather, Capture with the right tool, ...) by itself. " +
-                          "Modes marked 'learn' haven't been seen yet: switch to them once by hand from the island HUD and the clicks are remembered.");
+        ImGui.TextWrapped(Service.Config.AutoSwitchModes
+            ? "Automatic mode switching is ON (Settings). Modes marked 'learn' haven't been seen yet: switch to them once by hand and the clicks are remembered."
+            : "You pick island modes yourself: when automation needs one (Gather, Capture with a tool...), it tells you and waits. " +
+              "Automatic switching can be turned on in Settings (experimental).");
         ImGui.TextColored(Theme.Text, $"Current: {IslandModes.Describe(IslandModes.Current)}");
+        if (!Service.Config.AutoSwitchModes)
+            return;
         foreach (var m in IslandModes.All)
         {
             var learned = Service.Config.ModeRecipes.Keys.Where(k => k.StartsWith($"{m.Id}:")).ToList();
@@ -111,6 +115,8 @@ internal static class SetupPage
                 var item = uint.Parse(k.Split(':')[1]);
                 Widgets.Pill(IslandItems.ItemName(item), Theme.Accent);
             }
+            if (!Service.Config.AutoSwitchModes)
+                continue;
             ImGui.SameLine();
             using (ImRaii.Disabled(!s.OnIsland || plugin.Runner.IsRunning))
                 if (ImGui.SmallButton($"Switch##mode{m.Id}"))

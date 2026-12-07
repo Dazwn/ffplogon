@@ -91,6 +91,8 @@ public sealed class Configuration : IPluginConfiguration
     public float AvgGatherSeconds { get; set; }
     /// <summary>Learned mode-menu clicks: "mode:item" -> list of ContextIconMenu callback values (see IslandModes).</summary>
     public Dictionary<string, List<List<int>>> ModeRecipes { get; set; } = new();
+    /// <summary>Let the plugin switch island modes (Gather, Capture...) itself. Off: it asks you and waits.</summary>
+    public bool AutoSwitchModes { get; set; } = false;
     /// <summary>Wild animals to catch: BNpcBase id -> how many more to catch.</summary>
     public Dictionary<uint, int> CaptureList { get; set; } = new();
     /// <summary>Names of wild animal types we've seen (BNpcBase id -> name).</summary>

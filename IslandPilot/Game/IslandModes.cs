@@ -93,7 +93,6 @@ public static unsafe class IslandModes
         Service.Config.ModeRecipes[key] = recipe;
         Service.Config.Save();
         Service.Log.Info($"Learned how to switch to {Describe(now)}: {string.Join(" then ", recipe.Select(r => $"[{string.Join(",", r)}]"))}");
-        Service.Chat.Print($"[Island Pilot] Learned how to switch to {Describe(now)}.");
     }
 
     /// <summary>True while our own automation is clicking (so we don't "learn" from ourselves).</summary>
@@ -102,10 +101,10 @@ public static unsafe class IslandModes
     /// <summary>The clicks to make in the mode menu for this mode (+ tool), learned or guessed.</summary>
     public static List<int[]> Recipe(uint mode, uint item)
     {
-        if (Service.Config.ModeRecipes.TryGetValue(Key(mode, item), out var learned))
-            return learned.Select(r => r.ToArray()).ToList();
         if (mode == Gather && item == 0)
             return [[0, 1, 82042, 0, 0]]; // known (same as Visland)
+        if (Service.Config.ModeRecipes.TryGetValue(Key(mode, item), out var learned))
+            return learned.Select(r => r.ToArray()).ToList();
         // Guess: the same pattern as Gather (entry id + icon). Works for simple modes; tools need learning.
         var m = ById(mode);
         return m == null ? [] : [[0, (int)m.Id, (int)m.Icon, 0, 0]];
@@ -114,6 +113,32 @@ public static unsafe class IslandModes
     public static void OpenMenu() => GameUi.FireCallback("MJIHud", 11, 0);
     public static void CloseMenu() => GameUi.FireCallback(Menu, -1);
     public static bool MenuOpen => GameUi.IsAddonReady(Menu);
+}
+
+/// <summary>
+/// "Please switch to X" when automatic mode switching is off: tells the player once (chat) and
+/// reports whether the required mode is active yet.
+/// </summary>
+public static class ModeGate
+{
+    private static string _asked = "";
+    private static System.DateTime _askedAt;
+
+    public static bool Ready(uint mode, string what)
+    {
+        if (IslandModes.Current.Mode == mode)
+        {
+            _asked = "";
+            return true;
+        }
+        if (_asked != what || (System.DateTime.Now - _askedAt).TotalSeconds > 60)
+        {
+            _asked = what;
+            _askedAt = System.DateTime.Now;
+            Service.Chat.Print($"[Island Pilot] Please switch to {what} (island HUD mode menu). I'll wait and continue automatically.");
+        }
+        return false;
+    }
 }
 
 /// <summary>Switch the island HUD mode (and tool, if any). Done when the game reports that mode.</summary>
