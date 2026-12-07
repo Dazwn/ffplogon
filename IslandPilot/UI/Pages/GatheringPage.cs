@@ -107,7 +107,7 @@ internal static class GatheringPage
                         + (area != null ? $" · grows around {IslandMap.MapText(area.WorldCenter)}" : ""));
                     if (ImGui.IsItemHovered())
                         ImGui.SetTooltip(known < NodeRespawn.GathersUntilBack
-                            ? $"Gathered nodes come back after ~{NodeRespawn.GathersUntilBack} other gathers of the same type.\nWith {NodeRespawn.GathersUntilBack}+ known spots Island Pilot can just cycle through them."
+                            ? $"Gathered nodes come back after ~{NodeRespawn.GathersUntilBack} gathers of any node.\nWhen all known spots are used, Island Pilot gathers nearby nodes until they're back."
                             : "Enough spots known: Island Pilot cycles through them as they grow back.");
                     ImGui.TableNextColumn();
                     Widgets.Bar(t.Target == 0 ? 1 : (float)have / t.Target, done ? Theme.Good : Theme.Accent, 100);

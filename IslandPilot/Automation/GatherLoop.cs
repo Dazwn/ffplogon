@@ -37,6 +37,7 @@ public sealed unsafe class GatherLoop : Step
     private bool _toKnownSpot; // ...namely to a remembered spot of a matching node type
     private int _exploreLegs;
     private uint _toArea; // item whose gathering-log area we're walking to
+    private bool _filler; // gathering any nearby node so the wanted ones grow back
     private readonly HashSet<uint> _areaVisited = new();
     private const int MaxExploreLegs = 25;
     private DateTime _stateStarted;
@@ -139,6 +140,7 @@ public sealed unsafe class GatherLoop : Step
 
         _target = best ?? todo[0];
         _toArea = 0;
+        _filler = false;
         _node = bestNode;
         var name = IslandItems.ItemName(_target.ItemId);
         if (_node != null)
@@ -155,6 +157,16 @@ public sealed unsafe class GatherLoop : Step
             _toKnownSpot = true;
             _destination = learned;
             Detail = _baseDetail = $"{name}: heading to a known {name} spot";
+        }
+        else if (KnownSpots(_target.ItemId) is { Known: > 0, Up: 0 } ks
+                 && (FindAnyNode(player.Position, 60) is { } fillerNode
+                     ? SetFiller(fillerNode.Position, fillerNode)
+                     : AnyLearnedSpot(player.Position, 150) is { } fillerSpot && SetFiller(fillerSpot, null)))
+        {
+            // All known spots for this are used up. Nodes grow back after ~11 gathers of ANY node,
+            // so gather whatever is close (a little route) instead of searching the whole island.
+            var left = MinGathersLeft(_target.ItemId);
+            Detail = _baseDetail = $"{name}: all {ks.Known} known spot(s) gathered - gathering nearby nodes until they grow back ({left} more)";
         }
         else if (LogArea(_target.ItemId) is { } area
                  && Vector2.Distance(new Vector2(player.Position.X, player.Position.Z), area.Center) > area.Radius
@@ -192,7 +204,7 @@ public sealed unsafe class GatherLoop : Step
         {
             var (known, up) = KnownSpots(_target.ItemId);
             var spotsHint = known > 0 && known < NodeRespawn.GathersUntilBack
-                ? $" I know {known} spot(s) for it, but nodes only grow back after ~{NodeRespawn.GathersUntilBack} other gathers of the same type, so I need more spots."
+                ? $" I know {known} spot(s) for it; they grow back after ~{NodeRespawn.GathersUntilBack} gathers of any node, but I found nothing else nearby to gather."
                 : "";
             var hint = spotsHint + (LogArea(_target.ItemId) is { } a
                 ? $" The gathering log says it grows around {IslandMap.MapText(a.Center)} - I put a flag there on your map."
@@ -246,6 +258,44 @@ public sealed unsafe class GatherLoop : Step
     private static (Vector2 Center, float Radius)? LogArea(uint itemId)
         => IslandMap.Calibrated && IslandItems.Gatherable(itemId) is { } g ? (g.WorldCenter, Math.Max(15, g.WorldRadius)) : null;
 
+    private bool SetFiller(Vector3 pos, IGameObject? node)
+    {
+        _filler = true;
+        _node = node;
+        _exploring = node == null; // node not loaded yet: walk to the remembered spot first
+        _toKnownSpot = node == null;
+        _destination = pos;
+        return true;
+    }
+
+    /// <summary>Nearest visible node of any type that's up (used as "filler" to make the wanted ones grow back).</summary>
+    private IGameObject? FindAnyNode(Vector3 from, float maxDistance)
+        => Service.Objects
+            .Where(o => IslandItems.IsGatherNode(o) && o.IsTargetable && !RecentlyUsed(o.Position))
+            .Where(o => Vector3.Distance(o.Position, from) <= maxDistance)
+            .OrderBy(o => Vector3.Distance(o.Position, from))
+            .FirstOrDefault();
+
+    /// <summary>Nearest remembered node spot of any type that should be up.</summary>
+    private Vector3? AnyLearnedSpot(Vector3 from, float maxDistance)
+        => Service.Config.LearnedNodes.Values
+            .Where(n => !RecentlyUsed(n.Position))
+            .Select(n => n.Position)
+            .Where(p => Vector3.Distance(p, from) is > 8 and var d && d <= maxDistance)
+            .OrderBy(p => Vector3.Distance(p, from))
+            .Select(p => (Vector3?)p)
+            .FirstOrDefault();
+
+    private static int MinGathersLeft(uint itemId)
+    {
+        var types = PassiveLearner.TypeGives.Where(kv => kv.Value.Contains(itemId)).Select(kv => kv.Key).ToHashSet();
+        return Service.Config.LearnedNodes.Values
+            .Where(n => types.Contains(PassiveLearner.TypeKey(n.BaseId, n.Name)))
+            .Select(n => NodeRespawn.GathersLeft(LearnedNode.Key(n.Position)))
+            .DefaultIfEmpty(0)
+            .Min();
+    }
+
     /// <summary>(known spots of node types that give this item, how many of those are up right now)</summary>
     internal static (int Known, int Up) KnownSpots(uint itemId)
     {
@@ -282,13 +332,14 @@ public sealed unsafe class GatherLoop : Step
         if (_exploring)
         {
             // While exploring, keep looking: as soon as a suitable node shows up, go for it.
-            if (FindNode(_target!.ItemId, player.Position, allowUnknownTypes: !_toKnownSpot) is { } n)
+            if ((_filler ? FindAnyNode(player.Position, 25) : FindNode(_target!.ItemId, player.Position, allowUnknownTypes: !_toKnownSpot)) is { } n)
             {
                 VNavmesh.Stop();
                 _node = n;
                 _exploring = false;
                 _destination = n.Position;
-                Detail = _baseDetail = $"{IslandItems.ItemName(_target.ItemId)}: going to {n.Name}";
+                if (!_filler)
+                    Detail = _baseDetail = $"{IslandItems.ItemName(_target!.ItemId)}: going to {n.Name}";
                 return StepResult.Running;
             }
             var limit = _toArea != 0 ? 150 : 60;
@@ -304,12 +355,8 @@ public sealed unsafe class GatherLoop : Step
                 }
                 if (_toKnownSpot)
                 {
-                    // Not grown back yet: it'll be back after ~10 other gathers of its type.
-                    var k = LearnedNode.Key(_destination);
-                    if (Service.Config.LearnedNodes.TryGetValue(k, out var ln))
-                        NodeRespawn.SeenMissing(k, PassiveLearner.TypeKey(ln.BaseId, ln.Name));
-                    else
-                        _recentlyUsed[k] = DateTime.Now;
+                    // Not grown back yet: it'll be back after ~11 other gathers (any node).
+                    NodeRespawn.SeenMissing(LearnedNode.Key(_destination));
                 }
                 else if (Elapsed > 60)
                     Explorer.MarkFailed(_destination);

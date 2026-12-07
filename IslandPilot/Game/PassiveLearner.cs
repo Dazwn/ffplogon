@@ -95,7 +95,7 @@ public static class PassiveLearner
             info.Yields[item] = info.Yields.GetValueOrDefault(item) + gain;
         info.Visits++;
         Service.Config.LearnedNodes[key] = info;
-        NodeRespawn.Gathered(key, TypeKey(node.BaseId, node.Name.TextValue));
+        NodeRespawn.Gathered(key);
         if (node.BaseId != 0 && Service.Config.NodeBaseIds.Add(node.BaseId))
             Service.Log.Info($"Learned new node type: {node.Name} kind={node.ObjectKind} base={node.BaseId}");
         Service.Config.Save();
