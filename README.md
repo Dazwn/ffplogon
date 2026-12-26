@@ -10,7 +10,7 @@ A Dalamud plugin for FFXIV's **Island Sanctuary**: a dashboard of your island, a
    `/xlsettings` → *Experimental* → *Custom Plugin Repositories* → add
    `https://love.puni.sh/ment.json` → Save → `/xlplugins` → install **MappingTheRealm**.
    If you still have vnavmesh installed, disable it. (Island Pilot falls back to vnavmesh only if MappingTheRealm isn't there.)
-   (Optional: install **Visland** from the same repo for the Gathering page.)
+   (Optional: install **Visland** from `https://puni.sh/api/repository/veyn` for the Gathering page.)
 2. **Add Island Pilot's repository** in the same settings list:
    ```
    https://github.com/dazwn/ffplogon/releases/latest/download/repo.json
