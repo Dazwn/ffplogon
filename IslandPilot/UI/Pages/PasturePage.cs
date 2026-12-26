@@ -75,7 +75,7 @@ internal static class PasturePage
         }
         else
         {
-            var why = !VNavmesh.IsInstalled ? "vnavmesh is required (see Setup)." : wanted == 0 ? "Set how many to catch below." : free == 0 ? "Your pasture is full." : null;
+            var why = !VNavmesh.IsInstalled ? "MappingTheRealm is required (see Setup)." : wanted == 0 ? "Set how many to catch below." : free == 0 ? "Your pasture is full." : null;
             if (Widgets.PrimaryButton($"Start catching ({wanted})", why == null && !plugin.Runner.IsRunning))
                 plugin.Runner.Enqueue(Routines.CaptureList());
             if (why != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))

@@ -123,7 +123,7 @@ public sealed class Traveller
         }
         if (!VNavmesh.IsReady)
         {
-            State = $"waiting for vnavmesh to build the island map ({VNavmesh.BuildProgress:P0})";
+            State = $"waiting for {VNavmesh.Backend} to build the island map ({VNavmesh.BuildProgress:P0})";
             return false;
         }
         if (Game.PlayerActions.IsBusy)
@@ -205,6 +205,23 @@ public sealed class Traveller
             State = $"moving, {remaining:F0}y to go";
             _failedRequests = 0;
             _idleSince = default;
+            if (VNavmesh.UseMtr)
+            {
+                // MappingTheRealm unsticks itself (jumps, re-plans); only give up if nothing happens for a long time.
+                if (_windowAt == default || Vector3.Distance(player.Position, _windowPos) > 3)
+                {
+                    _windowAt = DateTime.Now;
+                    _windowPos = player.Position;
+                }
+                else if ((DateTime.Now - _windowAt).TotalSeconds > 15 && !Game.PlayerActions.IsBusy)
+                {
+                    State = "not moving - picking something else";
+                    Service.Log.Warning($"No progress for 15s at {player.Position} towards {destination}");
+                    VNavmesh.Stop();
+                    Stuck = true;
+                }
+                return false;
+            }
             CheckProgress(player.Position);
             CheckGettingCloser(player.Position, remaining);
             return false;
@@ -275,7 +292,7 @@ public sealed class Traveller
             if (!ok)
                 _failedRequests++;
             if (_failedRequests > 0)
-                State = $"vnavmesh can't find a path ({dist:F0}y away)";
+                State = $"{VNavmesh.Backend} can't find a path ({dist:F0}y away)";
         }
         return false;
     }
@@ -358,7 +375,7 @@ public sealed class Traveller
         if (StuckSpots.Count > 10)
             StuckSpots.RemoveAt(0);
         var repeats = StuckSpots.Count(p => Vector3.Distance(p, pos) < 40);
-        if (repeats >= 2 && !VNavmesh.RebuiltThisVisit)
+        if (repeats >= 2 && !VNavmesh.RebuiltThisVisit && !VNavmesh.UseMtr)
         {
             Service.Chat.Print("[Island Pilot] I keep getting stuck around here - vnavmesh's map of your island looks out of date " +
                                "(new buildings?). Rebuilding it now; this takes about a minute, then I'll carry on.");
@@ -458,7 +475,7 @@ public sealed class MoveToStep(string where, Vector3 destination, float range = 
     {
         _travel.Reset();
         if (!VNavmesh.IsInstalled)
-            Service.Chat.PrintError("[Island Pilot] vnavmesh is not installed; can't walk anywhere.");
+            Service.Chat.PrintError("[Island Pilot] No navigation plugin loaded (install MappingTheRealm); can't walk anywhere.");
     }
     public override StepResult Tick()
         => !VNavmesh.IsInstalled || _travel.Stuck ? StepResult.Failed

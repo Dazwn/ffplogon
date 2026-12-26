@@ -6,9 +6,10 @@ A Dalamud plugin for FFXIV's **Island Sanctuary**: a dashboard of your island, a
 
 ## Install (on your gaming PC)
 
-1. **Install the helper plugin vnavmesh** (it does the walking):
+1. **Install the helper plugin MappingTheRealm** (it does the walking; it replaces vnavmesh, which is being discontinued):
    `/xlsettings` → *Experimental* → *Custom Plugin Repositories* → add
-   `https://puni.sh/api/repository/veyn` → Save → `/xlplugins` → install **vnavmesh**.
+   `https://love.puni.sh/ment.json` → Save → `/xlplugins` → install **MappingTheRealm**.
+   If you still have vnavmesh installed, disable it. (Island Pilot falls back to vnavmesh only if MappingTheRealm isn't there.)
    (Optional: install **Visland** from the same repo for the Gathering page.)
 2. **Add Island Pilot's repository** in the same settings list:
    ```

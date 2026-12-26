@@ -5,8 +5,10 @@ using Dalamud.Plugin.Ipc;
 namespace IslandPilot.Integrations;
 
 /// <summary>
-/// Talks to the vnavmesh plugin over Dalamud IPC. vnavmesh does the actual pathfinding and walking;
-/// we only tell it "go there" and ask "are you done yet?".
+/// Island Pilot's navigation front: walks the character via MappingTheRealm (preferred, vnavmesh's successor)
+/// or vnavmesh (fallback), whichever is loaded. The pathfinding plugin does the actual walking;
+/// we only tell it "go there" and ask "are you done yet?". Never flies (the island has no flying);
+/// 3D movement is only used underwater while diving.
 /// </summary>
 public static class VNavmesh
 {
@@ -70,18 +72,30 @@ public static class VNavmesh
         _waypoints = pi.GetIpcSubscriber<System.Collections.Generic.List<Vector3>>("vnavmesh.Path.ListWaypoints");
     }
 
-    public static bool IsInstalled => Dependencies.IsLoaded("vnavmesh");
+    /// <summary>MappingTheRealm is loaded and answering: use it instead of vnavmesh.</summary>
+    public static bool UseMtr => MappingTheRealm.Available;
+    public static string Backend => UseMtr ? "MappingTheRealm" : Dependencies.IsLoaded("vnavmesh") ? "vnavmesh" : "none";
 
-    public static bool IsReady => Try(() => _isReady!.InvokeFunc(), false);
-    public static float BuildProgress => Try(() => _buildProgress!.InvokeFunc(), 0f);
+    /// <summary>Some navigation plugin is available.</summary>
+    public static bool IsInstalled => UseMtr || Dependencies.IsLoaded("vnavmesh");
+
+    // MappingTheRealm: the current "walk there" request (a task that ends on arrival or failure).
+    private static System.Threading.Tasks.Task? _mtrMove;
+
+    public static bool IsReady => UseMtr ? MappingTheRealm.IsReady : Try(() => _isReady!.InvokeFunc(), false);
+    public static float BuildProgress => UseMtr ? MappingTheRealm.BuildProgress : Try(() => _buildProgress!.InvokeFunc(), 0f);
     /// <summary>Still calculating a route (not moving yet).</summary>
-    public static bool IsPathfinding => _routeTask != null || Try(() => _pathfindInProgress!.InvokeFunc(), false);
+    public static bool IsPathfinding => UseMtr
+        ? MappingTheRealm.IsPathfinding || (_mtrMove is { IsCompleted: false } && !MappingTheRealm.IsMoving)
+        : _routeTask != null || Try(() => _pathfindInProgress!.InvokeFunc(), false);
     /// <summary>Actually walking a route.</summary>
-    public static bool IsFollowingPath => Try(() => _pathIsRunning!.InvokeFunc(), false);
+    public static bool IsFollowingPath => UseMtr ? MappingTheRealm.IsMoving : Try(() => _pathIsRunning!.InvokeFunc(), false);
 
     /// <summary>Length of the route still ahead (along the path, not straight line), or null if unknown.</summary>
     public static float? RemainingPath(Vector3 from)
     {
+        if (UseMtr)
+            return null; // MTR doesn't expose the route it's walking; callers use straight-line distance
         var wps = Try(() => _waypoints!.InvokeFunc(), null);
         if (wps == null || wps.Count == 0)
             return null;
@@ -91,7 +105,9 @@ public static class VNavmesh
         return len;
     }
 
-    public static bool IsBusy => _routeTask != null || Try(() => _pathfindInProgress!.InvokeFunc() || _pathIsRunning!.InvokeFunc(), false);
+    public static bool IsBusy => UseMtr
+        ? _mtrMove is { IsCompleted: false } || MappingTheRealm.IsMoving || MappingTheRealm.IsPathfinding
+        : _routeTask != null || Try(() => _pathfindInProgress!.InvokeFunc() || _pathIsRunning!.InvokeFunc(), false);
 
     /// <param name="fly">3D path through the air/water volume; on the island that's what we use while diving.</param>
     public static bool MoveTo(Vector3 destination, bool fly = false) => RequestRoute(destination, 0, fly);
@@ -102,6 +118,8 @@ public static class VNavmesh
     /// <summary>Ask vnavmesh for a route; once it's ready (see Update) we hand it to the path follower.</summary>
     private static bool RequestRoute(Vector3 destination, float range, bool fly)
     {
+        if (UseMtr)
+            return MtrMove(destination, range, fly);
         if (_routeTask != null || Service.Objects.LocalPlayer is not { } player)
             return false;
         var from = player.Position;
@@ -124,6 +142,19 @@ public static class VNavmesh
     /// <summary>Call every frame: starts walking once a requested route has been calculated.</summary>
     public static void Update()
     {
+        if (_mtrMove is { IsCompleted: true } done)
+        {
+            _mtrMove = null;
+            if (done.IsFaulted || done.IsCanceled)
+            {
+                var why = MappingTheRealm.LastFailure;
+                LastRouteEmpty = true;
+                LastRoute += $" -> failed: {(why.Length > 0 ? why : done.Exception?.GetBaseException().Message ?? "cancelled")}";
+                Service.Log.Warning($"[route] {LastRoute}");
+            }
+            else
+                LastRoute += " -> arrived";
+        }
         if (_routeTask is not { IsCompleted: true } t)
             return;
         _routeTask = null;
@@ -212,8 +243,33 @@ public static class VNavmesh
     }
 
     /// <summary>Snap a map position (X/Z, height unknown) onto walkable ground. Returns null if there's none nearby.</summary>
+    /// <summary>
+    /// MappingTheRealm: walk to the point. For targets inside obstacles (trees, rocks) or in caves we first
+    /// look for walkable ground close to the target itself (same height band, so a cave floor isn't
+    /// mistaken for the hill above it), then walk there.
+    /// </summary>
+    private static bool MtrMove(Vector3 destination, float range, bool fly)
+    {
+        if (_mtrMove is { IsCompleted: false } || Service.Objects.LocalPlayer is not { } player)
+            return false;
+        var target = destination;
+        if (!fly)
+            target = MappingTheRealm.NearestPointOnMesh(destination, Math.Max(2f, range + 2f), 4f)
+                     ?? MappingTheRealm.NearestPointOnMesh(destination, Math.Max(4f, range + 4f), 12f)
+                     ?? destination;
+        var from = player.Position;
+        _mtrMove = MappingTheRealm.MoveTo(target, fly);
+        if (_mtrMove == null && fly)
+            _mtrMove = MappingTheRealm.MoveTo(target, false); // e.g. no 3D map underwater: swim along the surface path
+        LastRoute = $"[MTR] {from.X:F0},{from.Y:F0},{from.Z:F0} -> {target.X:F0},{target.Y:F0},{target.Z:F0}" +
+                    (target != destination ? $" (ground near {destination.X:F0},{destination.Y:F0},{destination.Z:F0})" : "");
+        return _mtrMove != null;
+    }
+
     public static Vector3? GroundAt(float x, float z)
-        => Try(() => _pointOnFloor!.InvokeFunc(new Vector3(x, 1024, z), false, 10f), null)
+        => UseMtr
+            ? MappingTheRealm.Floor(new Vector3(x, 1024, z), false, 10f) ?? MappingTheRealm.NearestPointOnMesh(new Vector3(x, 0, z), 15f, 200f)
+            : Try(() => _pointOnFloor!.InvokeFunc(new Vector3(x, 1024, z), false, 10f), null)
            ?? Try(() => _nearestPoint!.InvokeFunc(new Vector3(x, 0, z), 15f, 200f), null);
 
     /// <summary>
@@ -223,6 +279,8 @@ public static class VNavmesh
     public static bool Rebuild()
     {
         RebuiltThisVisit = true;
+        if (UseMtr)
+            return false; // MappingTheRealm keeps its own map up to date
         return Try(() => _rebuild!.InvokeFunc(), false);
     }
 
@@ -230,14 +288,20 @@ public static class VNavmesh
 
     /// <summary>Nearest point that's part of the island's connected walkable map (not an isolated scrap of mesh).</summary>
     public static Vector3? NearestReachable(Vector3 p, float xz = 15, float y = 10)
-        => Try(() => _nearestReachable!.InvokeFunc(p, xz, y), null);
+        => UseMtr ? MappingTheRealm.Floor(p, false, xz) ?? MappingTheRealm.NearestPointOnMesh(p, xz, y) : Try(() => _nearestReachable!.InvokeFunc(p, xz, y), null);
 
     /// <summary>Walk straight to these points without route planning (to get off a spot routes can't start from).</summary>
     public static bool WalkStraight(params Vector3[] points)
-        => Try(() => { _pathMoveTo!.InvokeAction(new System.Collections.Generic.List<Vector3>(points), false); return true; }, false);
+        => UseMtr ? (_mtrMove = MappingTheRealm.MoveAlongPath(points, false)) != null : Try(() => { _pathMoveTo!.InvokeAction(new System.Collections.Generic.List<Vector3>(points), false); return true; }, false);
 
     public static void Stop()
     {
+        if (UseMtr)
+        {
+            _mtrMove = null;
+            MappingTheRealm.Stop();
+            return;
+        }
         if (_routeTask != null)
             _routeCancelled = true; // let it finish, but don't walk it
         _routeTask = _routeCancelled ? _routeTask : null;

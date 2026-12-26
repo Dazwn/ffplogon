@@ -7,7 +7,8 @@ What each automation relies on, where that knowledge comes from, and how sure we
 
 | Plugin | Needed? | Why |
 |---|---|---|
-| **vnavmesh** | Required | Pathfinding & walking. We use its IPC: `Nav.IsReady`, `SimpleMove.PathfindAndMoveCloseTo`, `Path.IsRunning/Stop`, `Query.Mesh.PointOnFloor`. ✅ (read from its source) |
+| **MappingTheRealm** | Required (since Dec 2026) | vnavmesh's successor by Puni.sh. IPC used: `MappingTheRealm.ApiVersion`, `IsReady`, `GetMeshStatus`, `MoveTo(Vector3, bool fly)` (Task, ends on arrival/failure), `MoveAlongPath`, `IsMoving`, `IsPathfinding`, `GetNearestPointOnMesh`, `GetFloor`, `GetLastRouteFailure`, `Stop`. Never called with fly=true except while diving. ✅ (read from its source) |
+| **vnavmesh** | Fallback only (being discontinued) | Pathfinding & walking. We use its IPC: `Nav.IsReady`, `SimpleMove.PathfindAndMoveCloseTo`, `Path.IsRunning/Stop`, `Query.Mesh.PointOnFloor`. ✅ (read from its source) |
 | **Visland** | Optional | Runs recorded gathering routes. Its `visland.GatherItem` IPC only works inside the *normal* gathering window, so it does not help on the island. ✅ |
 | YesAlready / TextAdvance | Not needed | Island Pilot answers Yes/No and menu prompts itself while automating. |
 

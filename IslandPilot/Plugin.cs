@@ -36,6 +36,7 @@ public sealed class Plugin : IDalamudPlugin
         Service.Config = pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
 
         VNavmesh.Init();
+        MappingTheRealm.Init();
         Visland.Init();
         Runner = new TaskRunner();
         Recorder = new ClickRecorder();

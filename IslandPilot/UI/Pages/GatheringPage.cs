@@ -28,7 +28,7 @@ internal static class GatheringPage
         var openCount = list.Count(t => t.Enabled && IslandItems.Count(t.ItemId) < t.Target);
         if (!gathering)
         {
-            var why = !s.OnIsland ? "Go to your island first." : !VNavmesh.IsInstalled ? "vnavmesh is required (see Setup)." : openCount == 0 ? "Add something to the list below." : null;
+            var why = !s.OnIsland ? "Go to your island first." : !VNavmesh.IsInstalled ? "MappingTheRealm is required (see Setup)." : openCount == 0 ? "Add something to the list below." : null;
             if (Widgets.PrimaryButton($"Start gathering ({openCount})", why == null && !plugin.Runner.IsRunning))
                 plugin.Runner.Enqueue(Routines.GatherList());
             if (why != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
@@ -239,7 +239,10 @@ internal static class GatheringPage
         sb.AppendLine($"Version {Service.PluginInterface.Manifest.AssemblyVersion}");
         sb.AppendLine($"Player: {(player == null ? "none" : $"{player.Position.X:F1}, {player.Position.Y:F1}, {player.Position.Z:F1}")}  map {Service.ClientState.MapId}  territory {Service.ClientState.TerritoryType}");
         sb.AppendLine($"Island mode: {(mji == null ? -1 : (int)mji->CurrentMode)}  mounted: {PlayerActions.IsMounted}  busy: {PlayerActions.IsBusy}");
-        sb.AppendLine($"vnavmesh: installed {VNavmesh.IsInstalled}, ready {VNavmesh.IsReady}, busy {VNavmesh.IsBusy}, build {VNavmesh.BuildProgress:P0}");
+        sb.AppendLine($"Navigation: {VNavmesh.Backend}, ready {VNavmesh.IsReady}, busy {VNavmesh.IsBusy}, build {VNavmesh.BuildProgress:P0}" +
+                      (VNavmesh.UseMtr ? $", MTR status {MappingTheRealm.Status}, last failure: {MappingTheRealm.LastFailure}" : ""));
+        if (VNavmesh.UseMtr && Dependencies.IsLoaded("vnavmesh"))
+            sb.AppendLine("WARNING: vnavmesh is also loaded - disable it, MappingTheRealm replaces it.");
         if (Service.Data.GetExcelSheet<Lumina.Excel.Sheets.Map>().TryGetRow(Service.ClientState.MapId, out var map))
             sb.AppendLine($"Map: size {map.SizeFactor} offset {map.OffsetX},{map.OffsetY}");
 

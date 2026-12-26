@@ -38,10 +38,14 @@ internal static class SetupPage
             }
             ImGui.Spacing();
         }
+        if (VNavmesh.UseMtr && Dependencies.IsLoaded("vnavmesh"))
+            ImGui.TextColored(Theme.Warn, "vnavmesh is still enabled: disable it in /xlplugins - MappingTheRealm replaces it.");
         if (VNavmesh.IsInstalled && s.OnIsland)
         {
             ImGui.TextColored(VNavmesh.IsReady ? Theme.Good : Theme.Warn,
-                VNavmesh.IsReady ? "Navmesh for the island is ready." : $"Building navmesh... {VNavmesh.BuildProgress:P0}");
+                VNavmesh.IsReady ? $"{VNavmesh.Backend}: island map is ready." : $"{VNavmesh.Backend}: building the island map... {VNavmesh.BuildProgress:P0}");
+            if (!VNavmesh.UseMtr)
+            {
             ImGui.SameLine();
             using (ImRaii.Disabled(!VNavmesh.IsReady))
                 if (ImGui.SmallButton("Rebuild island map"))
@@ -50,6 +54,7 @@ internal static class SetupPage
                 ImGui.SetTooltip("vnavmesh keeps a saved map of your island for walking. After building or moving things it can be out of date\n" +
                                  "and walk you into walls. This rebuilds it from what's there now (about a minute).\n" +
                                  "Island Pilot also does this by itself if it keeps getting stuck in the same place.");
+            }
         }
 
         ImGui.Spacing();

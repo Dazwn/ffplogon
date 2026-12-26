@@ -115,7 +115,7 @@ public static class RecommendationEngine
         var open = Service.Config.GatherList.Count(t => t.Enabled && IslandItems.Count(t.ItemId) < t.Target);
         if (open > 0)
             list.Add(new(Priority.Info, "Gather", $"{open} material(s) left on your gathering list", "Start gathering to collect them automatically.",
-                () => (Routines.GatherList(), VNavmesh.IsInstalled ? null : "vnavmesh is required")));
+                () => (Routines.GatherList(), VNavmesh.IsInstalled ? null : "MappingTheRealm is required")));
 
         // Construction
         foreach (var w in s.Workshops.Where(w => w.UnderConstruction))

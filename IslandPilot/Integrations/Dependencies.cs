@@ -10,8 +10,12 @@ public static class Dependencies
 {
     public static readonly IReadOnlyList<DependencyInfo> All =
     [
-        new("vnavmesh", "vnavmesh", true,
-            "Walks your character around the island (pathfinding). Needed for every 'go there and do it' automation.",
+        new("MappingTheRealm", "MappingTheRealm", true,
+            "Walks your character around the island (pathfinding). Needed for every 'go there and do it' automation. " +
+            "Successor of vnavmesh; if you still have vnavmesh, disable it.",
+            "https://love.puni.sh/ment.json"),
+        new("vnavmesh", "vnavmesh (old)", false,
+            "Only used if MappingTheRealm isn't installed. Being discontinued - switch to MappingTheRealm.",
             "https://puni.sh/api/repository/veyn"),
         new("visland", "Visland", false,
             "Optional: runs gathering routes. Island Pilot can start/stop Visland routes for the 'Gather' feature.",
@@ -24,5 +28,5 @@ public static class Dependencies
     public static bool IsInstalled(string internalName)
         => Service.PluginInterface.InstalledPlugins.Any(p => p.InternalName == internalName);
 
-    public static bool AllRequiredLoaded => All.Where(d => d.Required).All(d => IsLoaded(d.InternalName));
+    public static bool AllRequiredLoaded => VNavmesh.IsInstalled;
 }
